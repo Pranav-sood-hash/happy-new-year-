@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef, type RefObject } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
 import { APP_CONFIG } from '../config'
-import { motionState } from '../motion/sceneClock'
+import { computeConversionKinematics, motionState } from '../motion/sceneClock'
 import { getPBRTextures } from './textures'
 
 let cachedAirmailTex: THREE.CanvasTexture | null = null
@@ -912,15 +912,24 @@ const buildContinuousMorphGeometry = (): {
   return { geometry, basePos, unfoldPos, inflatePos }
 }
 
-export function HeroSkyLantern3D({ reducedMotion }: { reducedMotion: boolean }) {
+export function HeroSkyLantern3D({
+  reducedMotion,
+  groupRef,
+}: {
+  reducedMotion: boolean
+  groupRef?: RefObject<THREE.Group | null>
+}) {
   const { size, camera } = useThree()
   const paper = useMemo(() => getPBRTextures('paper', 1, 4), [])
   const atlasTex = useMemo(() => getLanternAtlasTex(APP_CONFIG.recipientName), [])
+  const scrimTex = useMemo(() => getBackdropVignetteTex(), [])
   const timeUniform = useRef({ value: 0 })
   const opacityUniform = useRef({ value: 1 })
   const flameUniform = useRef({ value: 0 })
 
   const heroGroupRef = useRef<THREE.Group>(null)
+  const scrimMatRef = useRef<THREE.MeshBasicMaterial>(null)
+  const scrimMeshRef = useRef<THREE.Mesh>(null)
   const cardRef = useRef<THREE.Mesh>(null)
   const flapRef = useRef<THREE.Group>(null)
   const sealGroupRef = useRef<THREE.Group>(null)
@@ -928,6 +937,13 @@ export function HeroSkyLantern3D({ reducedMotion }: { reducedMotion: boolean }) 
   const flameMeshRef = useRef<THREE.Mesh>(null)
   const lightRef = useRef<THREE.PointLight>(null)
   const morphMeshRef = useRef<THREE.Mesh>(null)
+
+  const setGroupRef = (el: THREE.Group | null) => {
+    heroGroupRef.current = el
+    if (groupRef) {
+      groupRef.current = el
+    }
+  }
 
   const { geometry: morphGeo, basePos, unfoldPos, inflatePos } = useMemo(
     () => buildContinuousMorphGeometry(),
@@ -1020,25 +1036,21 @@ diffuseColor.a = uLanternOpacity;`
     }
   }, [lanternMaterial, morphGeo, topFlapGeo])
 
-  const aspect = size.width / Math.max(1, size.height)
-  const isPhone = size.width < 768
-  const fovRad = ((camera as THREE.PerspectiveCamera).fov || 46) * (Math.PI / 180)
-  const visW = 2 * 4.4 * Math.tan(fovRad / 2) * aspect
-  const initialEnvScale = THREE.MathUtils.clamp((visW * (isPhone ? 0.85 : 0.5)) / 3.3, 0.38, 1.0)
-  const inflatedScale = isPhone ? 0.76 : 1.0
-
   useFrame((_, delta) => {
     const step = Math.min(delta, 0.05)
     if (!reducedMotion) {
       timeUniform.current.value += step
     }
 
-    const cardClose = motionState.lanternCardClose
-    const dip = motionState.lanternDip
-    const morph = motionState.lanternMorph
-    const flame = motionState.lanternFlame
-    const lift = motionState.lanternLift
-    const midnight = motionState.lanternMidnight
+    const aspect = size.width / Math.max(1, size.height)
+    const fovDeg = (camera as THREE.PerspectiveCamera).fov || 46
+    const k = computeConversionKinematics(aspect, fovDeg, reducedMotion)
+
+    const cardClose = k.cardClose
+    const morph = k.morph
+    const flame = k.flame
+    const lift = k.lift
+    const midnight = k.midnight
 
     const opacity = Math.max(0, 1 - Math.max(0, (midnight - 0.72) / 0.28))
     opacityUniform.current.value = opacity
@@ -1067,31 +1079,32 @@ diffuseColor.a = uLanternOpacity;`
     morphGeo.computeVertexNormals()
 
     if (heroGroupRef.current) {
-      const bounce = lift > 0 ? Math.sin(Math.min(1, lift * 2.2) * Math.PI) * 0.25 : 0
-      const y = 1.5 + lift * 15 + bounce + midnight * 10
-      const z = 4.6 - lift * 3.8
-      heroGroupRef.current.position.set(0, y, z)
-      heroGroupRef.current.rotation.y = reducedMotion ? 0 : dip * 0.24 * (1 - morph * 0.45)
-      heroGroupRef.current.rotation.x = reducedMotion ? 0 : -dip * 0.16 * (1 - morph * 0.65)
-      const stageScale = THREE.MathUtils.lerp(
-        initialEnvScale,
-        inflatedScale,
-        THREE.MathUtils.smoothstep(morph, 0, 0.75)
-      )
-      heroGroupRef.current.scale.setScalar(stageScale * Math.max(0.14, 1 - midnight * 0.85))
+      heroGroupRef.current.position.set(0, k.objY, k.objZ)
+      heroGroupRef.current.rotation.set(0, k.heroRotY, 0)
+      heroGroupRef.current.scale.setScalar(Math.max(0.14, 1 - midnight * 0.85))
+    }
+
+    if (scrimMeshRef.current && scrimMatRef.current) {
+      scrimMeshRef.current.position.set(0, k.lookY, k.objZ - 3.2)
+      scrimMeshRef.current.rotation.set(0, k.orbitAngle * 0.6, 0)
+      scrimMatRef.current.opacity = THREE.MathUtils.lerp(0.86, 0.28, lift) * opacity
     }
 
     if (cardRef.current) {
       cardRef.current.visible = cardClose < 0.96
-      cardRef.current.position.y = THREE.MathUtils.lerp(1.38, 0, Math.min(1, cardClose * 1.45))
+      cardRef.current.position.y = THREE.MathUtils.lerp(1.22, 0, Math.min(1, cardClose * 1.45))
       cardRef.current.position.z = THREE.MathUtils.lerp(0.012, 0.005, cardClose)
     }
 
     if (flapRef.current) {
       flapRef.current.visible = morph < 0.14
-      const flapT = THREE.MathUtils.clamp((cardClose - 0.22) / 0.56, 0, 1)
-      flapRef.current.rotation.x = THREE.MathUtils.lerp(-Math.PI * 0.85, 0.01, flapT)
-      flapRef.current.position.z = THREE.MathUtils.lerp(0.036, 0.004, THREE.MathUtils.smoothstep(morph, 0, 0.12))
+      const flapT = THREE.MathUtils.clamp((cardClose - 0.2) / 0.58, 0, 1)
+      flapRef.current.rotation.x = THREE.MathUtils.lerp(-Math.PI * 0.68, 0.01, flapT)
+      flapRef.current.position.z = THREE.MathUtils.lerp(
+        0.036,
+        0.004,
+        THREE.MathUtils.smoothstep(morph, 0, 0.12)
+      )
     }
 
     if (sealGroupRef.current) {
@@ -1100,7 +1113,7 @@ diffuseColor.a = uLanternOpacity;`
         morph <= 0.45
           ? THREE.MathUtils.lerp(0.058, 0.65, THREE.MathUtils.smoothstep(morph / 0.45, 0, 1))
           : THREE.MathUtils.lerp(0.65, 0.9, THREE.MathUtils.smoothstep((morph - 0.45) / 0.55, 0, 1))
-      const stampOffset = (1 - sealReady) * 0.42
+      const stampOffset = (1 - sealReady) * 0.36
       sealGroupRef.current.position.set(0, -0.04, sealZ + stampOffset)
       sealGroupRef.current.scale.setScalar(
         THREE.MathUtils.lerp(1.22, 1.0, sealReady) * Math.max(0.55, 1 - morph * 0.32)
@@ -1125,55 +1138,72 @@ diffuseColor.a = uLanternOpacity;`
   })
 
   return (
-    <group ref={heroGroupRef} position={[0, 1.5, 4.6]}>
-      <mesh ref={morphMeshRef} geometry={morphGeo} material={lanternMaterial} castShadow />
-
-      <mesh ref={cardRef} position={[0, 1.38, 0.012]} castShadow>
-        <boxGeometry args={[2.98, 1.85, 0.014]} />
-        <meshPhysicalMaterial
-          map={paper.map}
-          normalMap={paper.normalMap}
-          color="#FAF2E1"
-          roughness={0.82}
-          transmission={0.14}
-          thickness={0.06}
+    <group>
+      <mesh ref={scrimMeshRef} name="morph-bg-scrim" position={[0, 6.2, 1.4]} renderOrder={-1}>
+        <planeGeometry args={[28, 20]} />
+        <meshBasicMaterial
+          ref={scrimMatRef}
+          map={scrimTex}
+          transparent
+          opacity={0.86}
+          depthWrite={false}
         />
       </mesh>
 
-      <group ref={flapRef} position={[0, 1.1, 0.036]} rotation={[-Math.PI * 0.85, 0, 0]}>
-        <mesh geometry={topFlapGeo} castShadow>
+      <group ref={setGroupRef} position={[0, 5.4, 4.6]}>
+        <pointLight position={[0.3, 0.4, 4.2]} color="#FFEBD0" intensity={2.2} distance={14} />
+        <pointLight position={[3.4, 2.0, -2.4]} color="#FFC078" intensity={3.2} distance={12} />
+        <pointLight position={[-3.2, 1.6, -2.2]} color="#9CB9F4" intensity={1.7} distance={12} />
+
+        <mesh ref={morphMeshRef} geometry={morphGeo} material={lanternMaterial} castShadow />
+
+        <mesh ref={cardRef} position={[0, 1.22, 0.012]} castShadow>
+          <boxGeometry args={[2.98, 1.85, 0.014]} />
           <meshPhysicalMaterial
             map={paper.map}
             normalMap={paper.normalMap}
-            roughnessMap={paper.roughnessMap}
-            color="#FFF5E2"
+            color="#FAF2E1"
             roughness={0.82}
+            transmission={0.14}
+            thickness={0.06}
           />
         </mesh>
+
+        <group ref={flapRef} position={[0, 1.1, 0.036]} rotation={[-Math.PI * 0.68, 0, 0]}>
+          <mesh geometry={topFlapGeo} castShadow>
+            <meshPhysicalMaterial
+              map={paper.map}
+              normalMap={paper.normalMap}
+              roughnessMap={paper.roughnessMap}
+              color="#FFF5E2"
+              roughness={0.82}
+            />
+          </mesh>
+        </group>
+
+        <group ref={sealGroupRef} position={[0, -0.04, 0.45]}>
+          <EmbossedWaxSeal />
+        </group>
+
+        <mesh ref={ringRef} position={[0, -0.9, 0]} rotation={[Math.PI / 2, 0, 0]} visible={false}>
+          <torusGeometry args={[0.45, 0.024, 8, 24]} />
+          <meshStandardMaterial color="#3A261A" roughness={0.6} />
+        </mesh>
+
+        <mesh ref={flameMeshRef} position={[0, -0.68, 0]} visible={false}>
+          <sphereGeometry args={[0.16, 12, 12]} />
+          <meshBasicMaterial color={[2.8, 2.2, 1.35]} toneMapped={false} />
+        </mesh>
+
+        <pointLight
+          ref={lightRef}
+          position={[0, -0.55, 0]}
+          color="#F2A65A"
+          intensity={0}
+          distance={18}
+          decay={2}
+        />
       </group>
-
-      <group ref={sealGroupRef} position={[0, -0.04, 0.45]}>
-        <EmbossedWaxSeal />
-      </group>
-
-      <mesh ref={ringRef} position={[0, -0.9, 0]} rotation={[Math.PI / 2, 0, 0]} visible={false}>
-        <torusGeometry args={[0.45, 0.024, 8, 24]} />
-        <meshStandardMaterial color="#3A261A" roughness={0.6} />
-      </mesh>
-
-      <mesh ref={flameMeshRef} position={[0, -0.68, 0]} visible={false}>
-        <sphereGeometry args={[0.16, 12, 12]} />
-        <meshBasicMaterial color={[2.8, 2.2, 1.35]} toneMapped={false} />
-      </mesh>
-
-      <pointLight
-        ref={lightRef}
-        position={[0, -0.55, 0]}
-        color="#F2A65A"
-        intensity={0}
-        distance={18}
-        decay={2}
-      />
     </group>
   )
 }

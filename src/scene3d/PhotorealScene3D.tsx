@@ -9,7 +9,14 @@ import {
 import { Canvas, advance, useFrame, useThree } from '@react-three/fiber'
 import gsap from 'gsap'
 import * as THREE from 'three'
-import { motionState, type Active3DMode } from '../motion/sceneClock'
+import {
+  MIN_CAMERA_WATER_CLEARANCE,
+  WATER_SURFACE_Y,
+  computeConversionKinematics,
+  motionState,
+  type Active3DMode,
+  type MorphCheckTelemetry,
+} from '../motion/sceneClock'
 import { useAppStore } from '../store/useAppStore'
 import { AtmosphereRig } from './AtmosphereRig'
 import { MountainTerrain } from './MountainTerrain'
@@ -127,7 +134,7 @@ function CameraController({
   reducedMotion: boolean
   timeOfDayRef: MutableRefObject<number>
 }) {
-  const { camera } = useThree()
+  const { camera, size } = useThree()
   const posTarget = useRef(new THREE.Vector3(0, 6.2, 22))
   const lookTarget = useRef(new THREE.Vector3(0, 2.2, -14))
   const currentLook = useRef(new THREE.Vector3(0, 2.2, -14))
@@ -161,19 +168,11 @@ function CameraController({
       posTarget.current.set(0, 1.48, 9.6)
       lookTarget.current.set(0, 1.48, 5.2)
     } else if (mode === 'lantern') {
-      const dip = motionState.lanternDip
-      const lift = motionState.lanternLift
-      const midnight = motionState.lanternMidnight
-      const camY = reducedMotion
-        ? 1.5 + lift * 8
-        : 1.55 - dip * 1.45 + lift * 14.5 + midnight * 9.5
-      const camZ = 9.0 - dip * 1.4 - lift * 3.8
-      posTarget.current.set(0, camY, camZ)
-      lookTarget.current.set(
-        0,
-        1.5 + dip * 0.9 + lift * 15.0 + midnight * 14,
-        4.6 - lift * 3.8
-      )
+      const aspect = size.width / Math.max(1, size.height)
+      const fovDeg = (camera as THREE.PerspectiveCamera).fov || 46
+      const k = computeConversionKinematics(aspect, fovDeg, reducedMotion)
+      posTarget.current.set(k.camX, k.camY, k.camZ)
+      lookTarget.current.set(0, k.lookY, k.objZ)
     } else if (mode === 'countdown') {
       posTarget.current.set(0, 23.9, 4.4)
       lookTarget.current.set(0, 31.2, -10)
@@ -185,6 +184,8 @@ function CameraController({
     const snapNeeded =
       !initialized.current ||
       reducedMotion ||
+      motionState.snapCameraOnce ||
+      (mode === 'lantern' && motionState.debugMorphActive) ||
       (prevModeRef.current === 'idle' && (mode === 'lantern' || mode === 'envelope')) ||
       prevModeRef.current === null
 
@@ -192,6 +193,14 @@ function CameraController({
       camera.position.copy(posTarget.current)
       currentLook.current.copy(lookTarget.current)
       initialized.current = true
+      motionState.snapCameraOnce = false
+    } else if (mode === 'lantern') {
+      camera.position.x = THREE.MathUtils.damp(camera.position.x, posTarget.current.x, 10, step)
+      camera.position.y = THREE.MathUtils.damp(camera.position.y, posTarget.current.y, 10, step)
+      camera.position.z = THREE.MathUtils.damp(camera.position.z, posTarget.current.z, 10, step)
+      currentLook.current.x = THREE.MathUtils.damp(currentLook.current.x, lookTarget.current.x, 10, step)
+      currentLook.current.y = THREE.MathUtils.damp(currentLook.current.y, lookTarget.current.y, 10, step)
+      currentLook.current.z = THREE.MathUtils.damp(currentLook.current.z, lookTarget.current.z, 10, step)
     } else {
       camera.position.x = THREE.MathUtils.damp(camera.position.x, posTarget.current.x, 4.8, step)
       camera.position.y = THREE.MathUtils.damp(camera.position.y, posTarget.current.y, 4.8, step)
@@ -200,8 +209,179 @@ function CameraController({
       currentLook.current.y = THREE.MathUtils.damp(currentLook.current.y, lookTarget.current.y, 4.8, step)
       currentLook.current.z = THREE.MathUtils.damp(currentLook.current.z, lookTarget.current.z, 4.8, step)
     }
+
+    if (mode === 'lantern') {
+      camera.position.y = Math.max(
+        WATER_SURFACE_Y + MIN_CAMERA_WATER_CLEARANCE,
+        camera.position.y
+      )
+    }
+
     prevModeRef.current = mode
     camera.lookAt(currentLook.current)
+  })
+
+  return null
+}
+
+const isAncestorVisible = (obj: THREE.Object3D): boolean => {
+  let cur: THREE.Object3D | null = obj
+  while (cur) {
+    if (!cur.visible) return false
+    cur = cur.parent
+  }
+  return true
+}
+
+function MorphVisibilityMonitor({
+  heroGroupRef,
+  landscapeGroupRef,
+  lanternsGroupRef,
+}: {
+  heroGroupRef: MutableRefObject<THREE.Group | null>
+  landscapeGroupRef: MutableRefObject<THREE.Group | null>
+  lanternsGroupRef: MutableRefObject<THREE.Group | null>
+}) {
+  const { camera } = useThree()
+  const boxRef = useRef(new THREE.Box3())
+  const tmpBoxRef = useRef(new THREE.Box3())
+  const cornerRef = useRef(new THREE.Vector3())
+  const centerRef = useRef(new THREE.Vector3())
+  const dirRef = useRef(new THREE.Vector3())
+  const raycasterRef = useRef(new THREE.Raycaster())
+  const lastLogTimeRef = useRef(0)
+
+  useFrame(() => {
+    const hero = heroGroupRef.current
+    if (!hero) return
+
+    camera.updateMatrixWorld(true)
+    hero.updateMatrixWorld(true)
+
+    const box = boxRef.current
+    const tmpBox = tmpBoxRef.current
+    box.makeEmpty()
+    hero.traverseVisible((child) => {
+      if ((child as THREE.Mesh).isMesh) {
+        const mesh = child as THREE.Mesh
+        if (!mesh.geometry.boundingBox) {
+          mesh.geometry.computeBoundingBox()
+        }
+        if (mesh.geometry.boundingBox) {
+          tmpBox.copy(mesh.geometry.boundingBox).applyMatrix4(mesh.matrixWorld)
+          box.union(tmpBox)
+        }
+      }
+    })
+
+    if (box.isEmpty()) return
+
+    let minX = Infinity
+    let maxX = -Infinity
+    let minY = Infinity
+    let maxY = -Infinity
+    let minZ = Infinity
+    let maxZ = -Infinity
+
+    const xs = [box.min.x, box.max.x]
+    const ys = [box.min.y, box.max.y]
+    const zs = [box.min.z, box.max.z]
+    const corner = cornerRef.current
+
+    for (let xi = 0; xi < 2; xi += 1) {
+      for (let yi = 0; yi < 2; yi += 1) {
+        for (let zi = 0; zi < 2; zi += 1) {
+          corner.set(xs[xi], ys[yi], zs[zi]).project(camera)
+          if (corner.x < minX) minX = corner.x
+          if (corner.x > maxX) maxX = corner.x
+          if (corner.y < minY) minY = corner.y
+          if (corner.y > maxY) maxY = corner.y
+          if (corner.z < minZ) minZ = corner.z
+          if (corner.z > maxZ) maxZ = corner.z
+        }
+      }
+    }
+
+    const aboveWater = camera.position.y > WATER_SURFACE_Y + 0.1
+    const inBounds =
+      minX >= -1 &&
+      maxX <= 1 &&
+      minY >= -1 &&
+      maxY <= 1 &&
+      minZ >= -1 &&
+      maxZ <= 1
+    const heightPct = ((maxY - minY) * 0.5) * 100
+    const widthPct = ((maxX - minX) * 0.5) * 100
+    const centered =
+      Math.abs((minX + maxX) * 0.5) <= 0.25 && Math.abs((minY + maxY) * 0.5) <= 0.25
+
+    box.getCenter(centerRef.current)
+    const dir = dirRef.current.copy(centerRef.current).sub(camera.position)
+    const dist = dir.length()
+    let blockerName = ''
+    let rayClear = true
+
+    if (dist > 0.2) {
+      dir.normalize()
+      const rc = raycasterRef.current
+      rc.set(camera.position, dir)
+      rc.near = 0.05
+      rc.far = Math.max(0.1, dist - 0.35)
+      const roots: THREE.Object3D[] = []
+      if (landscapeGroupRef.current && landscapeGroupRef.current.visible) {
+        roots.push(landscapeGroupRef.current)
+      }
+      if (lanternsGroupRef.current && lanternsGroupRef.current.visible) {
+        roots.push(lanternsGroupRef.current)
+      }
+      if (roots.length > 0) {
+        const hits = rc.intersectObjects(roots, true)
+        const blocker = hits.find(
+          (h) => h.object.name !== 'morph-bg-scrim' && isAncestorVisible(h.object)
+        )
+        if (blocker) {
+          rayClear = false
+          blockerName = blocker.object.name || blocker.object.type
+        }
+      }
+    }
+
+    const tel = motionState.morphTelemetry
+    tel.progress = motionState.lanternProgress
+    tel.cameraY = camera.position.y
+    tel.objectY = hero.position.y
+    tel.heightPct = heightPct
+    tel.widthPct = widthPct
+    tel.aboveWater = aboveWater
+    tel.inBounds = inBounds
+    tel.centered = centered
+    tel.rayClear = rayClear
+    tel.blockerName = blockerName
+    tel.minX = minX
+    tel.maxX = maxX
+    tel.minY = minY
+    tel.maxY = maxY
+
+    if (!aboveWater || !inBounds || !rayClear) {
+      const reasons: string[] = []
+      if (!aboveWater) reasons.push(`cameraY=${camera.position.y.toFixed(2)}<=water`)
+      if (!inBounds) {
+        reasons.push(
+          `outOfBounds(x:[${minX.toFixed(2)},${maxX.toFixed(2)}],y:[${minY.toFixed(2)},${maxY.toFixed(2)}])`
+        )
+      }
+      if (!rayClear) reasons.push(`rayBlocked(${blockerName})`)
+      const msg = reasons.join(' | ')
+      tel.lastFailure = msg
+      tel.failureCount += 1
+      const now = performance.now()
+      if (now - lastLogTimeRef.current > 450) {
+        lastLogTimeRef.current = now
+        console.error('[morph-visibility-check]', msg)
+      }
+    }
+
+    ;(window as unknown as { __morphDebug?: MorphCheckTelemetry }).__morphDebug = { ...tel }
   })
 
   return null
@@ -219,6 +399,7 @@ function SceneContents({
   const timeOfDayRef = useRef(mode === 'world' || mode === 'idle' ? 0 : 1)
   const landscapeGroupRef = useRef<THREE.Group>(null)
   const lanternsGroupRef = useRef<THREE.Group>(null)
+  const heroLanternRef = useRef<THREE.Group>(null)
 
   const isWorldMode = mode === 'world' || mode === 'idle'
   const activeTick = !paused && !tabHidden
@@ -302,7 +483,12 @@ function SceneContents({
         />
       )}
 
-      {mode === 'lantern' && <HeroSkyLantern3D reducedMotion={reducedMotion} />}
+      {mode === 'lantern' && (
+        <HeroSkyLantern3D
+          reducedMotion={reducedMotion}
+          groupRef={heroLanternRef}
+        />
+      )}
 
       <group ref={lanternsGroupRef} visible={mode === 'lantern'}>
         <FloatingSkyLanterns3D
@@ -311,6 +497,14 @@ function SceneContents({
           reducedMotion={reducedMotion}
         />
       </group>
+
+      {mode === 'lantern' && (
+        <MorphVisibilityMonitor
+          heroGroupRef={heroLanternRef}
+          landscapeGroupRef={landscapeGroupRef}
+          lanternsGroupRef={lanternsGroupRef}
+        />
+      )}
 
       <Fireworks3D quality={quality} reducedMotion={reducedMotion} />
 

@@ -22,9 +22,13 @@ const createDefaultDraft = (): LetterDraft => ({
 
 const parseSceneFromQuery = (): SceneId => {
   if (typeof window === 'undefined') return 'intro'
-  const param = new URLSearchParams(window.location.search).get('scene')
+  const params = new URLSearchParams(window.location.search)
+  const param = params.get('scene')
   if (param && SCENE_ORDER.includes(param as SceneId)) {
     return param as SceneId
+  }
+  if (params.get('debug') === 'morph') {
+    return 'lantern'
   }
   return 'intro'
 }
