@@ -90,6 +90,7 @@ class AudioManager {
   public async startSongWithCrossfade(fadeMs = 2000): Promise<void> {
     this.prepareSongOnly()
     this.songDeferred = false
+    this.bindGestureFallback()
     await this.tryStartSong(fadeMs)
   }
 

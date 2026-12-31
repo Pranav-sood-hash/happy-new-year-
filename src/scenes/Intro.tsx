@@ -17,11 +17,11 @@ interface IntroStar {
 
 export function Intro() {
   const setScene = useAppStore((s) => s.setScene)
-  const unlockContextOnly = useAppStore((s) => s.unlockContextOnly)
+  const unlockAudio = useAppStore((s) => s.unlockAudio)
   const reducedMotion = useAppStore((s) => s.reducedMotion)
   const tabHidden = useAppStore((s) => s.tabHidden)
 
-  const [stage, setStage] = useState<'gate' | 'playing' | 'finishing'>('gate')
+  const [stage, setStage] = useState<'playing' | 'finishing'>('playing')
   const [showSkip, setShowSkip] = useState(false)
   const [isPortraitPhone, setIsPortraitPhone] = useState(() =>
     typeof window !== 'undefined'
@@ -42,6 +42,10 @@ export function Intro() {
 
   stageRef.current = stage
   tabHiddenRef.current = tabHidden
+
+  useEffect(() => {
+    assetPreloader.start()
+  }, [])
 
   useEffect(() => {
     const updateOrientation = () => {
@@ -132,31 +136,17 @@ export function Intro() {
     }, 60)
   }, [captureLastFrame, clearStallTimer, setScene, unloadVideos])
 
+  const handleSkip = useCallback(() => {
+    void unlockAudio()
+    finishToLoading()
+  }, [finishToLoading, unlockAudio])
+
   const armStallTimer = useCallback(() => {
     clearStallTimer()
     stallTimerRef.current = window.setTimeout(() => {
       finishToLoading()
     }, 5000)
   }, [clearStallTimer, finishToLoading])
-
-  const handleOpenTap = useCallback(async () => {
-    if (stageRef.current !== 'gate') return
-    await unlockContextOnly()
-    assetPreloader.start()
-    setStage('playing')
-  }, [unlockContextOnly])
-
-  useEffect(() => {
-    if (stage !== 'gate') return
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Enter') {
-        e.preventDefault()
-        void handleOpenTap()
-      }
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [handleOpenTap, stage])
 
   useEffect(() => {
     if (stage !== 'playing') return
@@ -166,13 +156,15 @@ export function Intro() {
     const video = videoRef.current
     const bgVideo = bgVideoRef.current
     if (video) {
-      video.volume = 1
-      video.muted = false
+      video.defaultMuted = true
+      video.muted = true
+      video.volume = 0
       void video.play().catch(() => {
         finishToLoading()
       })
     }
     if (bgVideo) {
+      bgVideo.defaultMuted = true
       bgVideo.muted = true
       void bgVideo.play().catch(() => {})
     }
@@ -193,8 +185,12 @@ export function Intro() {
       if (bgVideo && !bgVideo.paused) bgVideo.pause()
       clearStallTimer()
     } else if (video.paused && !finishedRef.current) {
+      video.muted = true
       void video.play().catch(() => {})
-      if (bgVideo) void bgVideo.play().catch(() => {})
+      if (bgVideo) {
+        bgVideo.muted = true
+        void bgVideo.play().catch(() => {})
+      }
       armStallTimer()
     }
   }, [armStallTimer, clearStallTimer, stage, tabHidden])
@@ -242,23 +238,22 @@ export function Intro() {
     let raf = 0
     const draw = () => {
       if (!tabHiddenRef.current) {
-        const showParticles = stageRef.current !== 'playing'
+        const showParticles = stageRef.current === 'finishing'
         ctx.clearRect(0, 0, width, height)
         if (showParticles) {
-          const isBurst = stageRef.current === 'finishing'
           for (const s of stars) {
             if (!reducedMotion) {
-              s.x = (s.x + s.vx * (isBurst ? 3.2 : 1) + width) % width
-              s.y = (s.y + s.vy * (isBurst ? 4.2 : 1) + height) % height
+              s.x = (s.x + s.vx * 3.2 + width) % width
+              s.y = (s.y + s.vy * 4.2 + height) % height
               s.phase += 0.025
             }
             const twinkle = reducedMotion
               ? 0.72
               : 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(s.phase))
             ctx.beginPath()
-            ctx.arc(s.x, s.y, isBurst && s.gold ? s.r * 1.35 : s.r, 0, Math.PI * 2)
+            ctx.arc(s.x, s.y, s.gold ? s.r * 1.35 : s.r, 0, Math.PI * 2)
             ctx.fillStyle = s.gold
-              ? `rgba(232, 201, 138, ${twinkle * (isBurst ? 0.92 : 0.72)})`
+              ? `rgba(232, 201, 138, ${twinkle * 0.92})`
               : `rgba(245, 233, 211, ${twinkle * 0.58})`
             ctx.fill()
           }
@@ -291,7 +286,6 @@ export function Intro() {
         songStartedRef.current = true
         void audioManager.startSongWithCrossfade(2000)
       }
-      video.volume = Math.max(0, Math.min(1, remaining / 1.8))
     }
   }
 
@@ -334,107 +328,6 @@ export function Intro() {
         }}
       />
 
-      {stage === 'gate' && (
-        <motion.section
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.75, ease: [0.22, 1, 0.36, 1] }}
-          style={{
-            position: 'relative',
-            zIndex: 6,
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            gap: 24,
-            padding: '24px 20px',
-            textAlign: 'center',
-          }}
-        >
-          <p
-            style={{
-              margin: 0,
-              fontSize: '0.82rem',
-              letterSpacing: '0.28em',
-              textTransform: 'uppercase',
-              color: 'var(--color-gold)',
-            }}
-          >
-            {APP_CONFIG.intro.eyebrow}
-          </p>
-
-          <button
-            type="button"
-            onClick={() => void handleOpenTap()}
-            aria-label={APP_CONFIG.intro.buttonLabel}
-            style={{
-              position: 'relative',
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              gap: 20,
-              background: 'transparent',
-              border: 'none',
-              padding: 12,
-            }}
-          >
-            <motion.span
-              aria-hidden="true"
-              animate={
-                reducedMotion
-                  ? undefined
-                  : {
-                      scale: [1, 1.06, 1],
-                      boxShadow: [
-                        '0 0 24px rgba(242, 166, 90, 0.38)',
-                        '0 0 42px rgba(232, 201, 138, 0.68)',
-                        '0 0 24px rgba(242, 166, 90, 0.38)',
-                      ],
-                    }
-              }
-              transition={{ repeat: Infinity, duration: 2.8, ease: 'easeInOut' }}
-              style={{
-                width: 96,
-                height: 96,
-                borderRadius: '50%',
-                display: 'grid',
-                placeItems: 'center',
-                background:
-                  'radial-gradient(circle at 34% 30%, #B9493F 0%, #9E3B32 58%, #6D231C 100%)',
-                border: '2px solid rgba(232, 201, 138, 0.62)',
-                boxShadow: '0 0 28px rgba(242, 166, 90, 0.45)',
-              }}
-            >
-              <span
-                style={{
-                  width: 72,
-                  height: 72,
-                  borderRadius: '50%',
-                  border: '1px solid rgba(232, 201, 138, 0.46)',
-                  display: 'grid',
-                  placeItems: 'center',
-                  fontFamily: 'var(--font-display)',
-                  fontSize: '1.55rem',
-                  fontWeight: 600,
-                  letterSpacing: '0.06em',
-                  color: 'var(--color-gold)',
-                }}
-              >
-                27
-              </span>
-            </motion.span>
-
-            <span
-              className="btn-gold"
-              style={{
-                pointerEvents: 'none',
-              }}
-            >
-              {APP_CONFIG.intro.buttonLabel}
-            </span>
-          </button>
-        </motion.section>
-      )}
-
       {stage === 'playing' && (
         <div
           style={{
@@ -450,6 +343,7 @@ export function Intro() {
               ref={bgVideoRef}
               src="/video/intro.mp4"
               muted
+              autoPlay
               playsInline
               preload="auto"
               aria-hidden="true"
@@ -469,6 +363,8 @@ export function Intro() {
           <video
             ref={videoRef}
             src="/video/intro.mp4"
+            muted
+            autoPlay
             playsInline
             preload="auto"
             onTimeUpdate={handleTimeUpdate}
@@ -493,7 +389,7 @@ export function Intro() {
               initial={{ opacity: 0, y: 6 }}
               animate={{ opacity: 0.9, y: 0 }}
               transition={{ duration: 0.45 }}
-              onClick={finishToLoading}
+              onClick={handleSkip}
               style={{
                 position: 'fixed',
                 right: 20,
