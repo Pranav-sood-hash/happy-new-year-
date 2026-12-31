@@ -46,8 +46,6 @@ const getInitialQuality = (): 'high' | 'low' => {
 interface AppState {
   scene: SceneId
   audioUnlocked: boolean
-  muted: boolean
-  volume: number
   quality: 'high' | 'low'
   reducedMotion: boolean
   tabHidden: boolean
@@ -56,8 +54,6 @@ interface AppState {
   draftHydrated: boolean
   setScene: (scene: SceneId) => void
   unlockAudio: () => Promise<void>
-  toggleMute: () => void
-  setVolume: (volume: number) => void
   setQuality: (quality: 'high' | 'low') => void
   setReducedMotion: (reduced: boolean) => void
   setTabHidden: (hidden: boolean) => void
@@ -95,8 +91,6 @@ const pushHistory = (history: LetterDraft[], current: LetterDraft): LetterDraft[
 export const useAppStore = create<AppState>((set, get) => ({
   scene: parseSceneFromQuery(),
   audioUnlocked: false,
-  muted: false,
-  volume: 0.72,
   quality: getInitialQuality(),
   reducedMotion: getInitialReducedMotion(),
   tabHidden: typeof document !== 'undefined' ? document.hidden : false,
@@ -121,31 +115,11 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({ audioUnlocked: true })
   },
 
-  toggleMute: () => {
-    const nextMuted = !get().muted
-    audioManager.setMuted(nextMuted)
-    set({ muted: nextMuted })
-  },
-
-  setVolume: (volume) => {
-    const clamped = Math.max(0, Math.min(1, volume))
-    audioManager.setVolume(clamped)
-    if (clamped > 0 && get().muted) {
-      audioManager.setMuted(false)
-      set({ volume: clamped, muted: false })
-      return
-    }
-    set({ volume: clamped })
-  },
-
   setQuality: (quality) => set({ quality }),
 
   setReducedMotion: (reducedMotion) => set({ reducedMotion }),
 
-  setTabHidden: (tabHidden) => {
-    audioManager.setTabHidden(tabHidden)
-    set({ tabHidden })
-  },
+  setTabHidden: (tabHidden) => set({ tabHidden }),
 
   hydrateDraft: (draft) =>
     set({

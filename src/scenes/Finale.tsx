@@ -22,8 +22,6 @@ export function Finale() {
   const setScene = useAppStore((s) => s.setScene)
   const unlockAudio = useAppStore((s) => s.unlockAudio)
   const audioUnlocked = useAppStore((s) => s.audioUnlocked)
-  const muted = useAppStore((s) => s.muted)
-  const volume = useAppStore((s) => s.volume)
   const reducedMotion = useAppStore((s) => s.reducedMotion)
   const tabHidden = useAppStore((s) => s.tabHidden)
 
@@ -58,7 +56,7 @@ export function Finale() {
     audioManager.setSceneMix('finale')
     const yearTimer = window.setTimeout(() => setShowYear(true), reducedMotion ? 100 : 1250)
     const fireworkTimer = window.setInterval(() => {
-      if (!tabHidden && audioUnlocked && !muted) {
+      if (!tabHidden && audioUnlocked) {
         audioManager.playFireworkBurst(0.45)
       }
     }, 3400)
@@ -66,7 +64,7 @@ export function Finale() {
       window.clearTimeout(yearTimer)
       window.clearInterval(fireworkTimer)
     }
-  }, [audioUnlocked, muted, reducedMotion, tabHidden])
+  }, [audioUnlocked, reducedMotion, tabHidden])
 
   const stopCaptionSequence = () => {
     if (captionTimerRef.current !== null) {
@@ -115,13 +113,6 @@ export function Finale() {
   }, [])
 
   useEffect(() => {
-    if (voiceAudioRef.current) {
-      voiceAudioRef.current.muted = muted
-      voiceAudioRef.current.volume = volume
-    }
-  }, [muted, volume])
-
-  useEffect(() => {
     if (tabHidden && voiceState === 'playing') {
       setVoiceState('paused')
       stopCaptionSequence()
@@ -147,8 +138,7 @@ export function Finale() {
     if (voiceUrl) {
       voiceModeRef.current = 'mp3'
       const audio = new Audio(voiceUrl)
-      audio.muted = muted
-      audio.volume = volume
+      audio.volume = 1
       voiceAudioRef.current = audio
       audio.onended = () => {
         setVoiceState('ended')
@@ -169,7 +159,7 @@ export function Finale() {
       const utterance = new SpeechSynthesisUtterance(APP_CONFIG.finale.voiceoverText)
       utterance.rate = 0.94
       utterance.pitch = 1.02
-      utterance.volume = muted ? 0 : volume
+      utterance.volume = 1
       const voices = window.speechSynthesis.getVoices()
       const preferred = voices.find(
         (v) => v.lang.startsWith('en') && /natural|aria|samantha|google/i.test(v.name)

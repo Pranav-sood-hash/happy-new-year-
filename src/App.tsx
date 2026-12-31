@@ -1,6 +1,6 @@
 import { Suspense, lazy, useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { AudioControls } from './components/AudioControls'
+import { audioManager } from './audio/audioManager'
 import type { Active3DMode } from './motion/sceneClock'
 import { Loading } from './scenes/Loading'
 import { loadDraftFromDb, saveDraftToDb } from './storage/draftDb'
@@ -37,6 +37,10 @@ export function App() {
   const setTabHidden = useAppStore((s) => s.setTabHidden)
 
   const [canvasWarm, setCanvasWarm] = useState(scene !== 'loading')
+
+  useEffect(() => {
+    audioManager.initSong()
+  }, [])
 
   useEffect(() => {
     if (scene !== 'loading') {
@@ -116,8 +120,6 @@ export function App() {
 
   return (
     <>
-      <AudioControls />
-
       {canvasWarm && (
         <Suspense fallback={null}>
           <WinterCanvas3D

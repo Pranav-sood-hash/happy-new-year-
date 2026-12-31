@@ -52,6 +52,7 @@ const PRELOAD_BINARY_URLS = [
   '/assets/models/lantern.glb',
   '/draco/draco_decoder.wasm',
   '/draco/draco_wasm_wrapper.js',
+  '/audio/song.mp3',
 ]
 
 const sampleGlyphPoints = (
