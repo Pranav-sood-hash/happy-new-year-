@@ -21,12 +21,12 @@ const createDefaultDraft = (): LetterDraft => ({
 })
 
 const parseSceneFromQuery = (): SceneId => {
-  if (typeof window === 'undefined') return 'loading'
+  if (typeof window === 'undefined') return 'intro'
   const param = new URLSearchParams(window.location.search).get('scene')
   if (param && SCENE_ORDER.includes(param as SceneId)) {
     return param as SceneId
   }
-  return 'loading'
+  return 'intro'
 }
 
 const getInitialReducedMotion = (): boolean => {
@@ -54,6 +54,7 @@ interface AppState {
   draftHydrated: boolean
   setScene: (scene: SceneId) => void
   unlockAudio: () => Promise<void>
+  unlockContextOnly: () => Promise<void>
   setQuality: (quality: 'high' | 'low') => void
   setReducedMotion: (reduced: boolean) => void
   setTabHidden: (hidden: boolean) => void
@@ -112,6 +113,11 @@ export const useAppStore = create<AppState>((set, get) => ({
   unlockAudio: async () => {
     await audioManager.unlock()
     audioManager.setSceneMix(get().scene)
+    set({ audioUnlocked: true })
+  },
+
+  unlockContextOnly: async () => {
+    await audioManager.unlockContextOnly()
     set({ audioUnlocked: true })
   },
 

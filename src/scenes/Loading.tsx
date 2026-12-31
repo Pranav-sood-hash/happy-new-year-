@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { APP_CONFIG } from '../config'
 import { audioManager } from '../audio/audioManager'
 import { useAppStore } from '../store/useAppStore'
+import { assetPreloader } from '../utils/assetPreloader'
 
 interface MorphParticle {
   sx: number
@@ -27,33 +28,6 @@ interface DustParticle {
   speed: number
   isStar: boolean
 }
-
-const PRELOAD_IMAGE_URLS = [
-  '/assets/textures/rock/diff_2k.jpg',
-  '/assets/textures/rock/nor_2k.jpg',
-  '/assets/textures/rock/rough_2k.jpg',
-  '/assets/textures/rock/ao_2k.jpg',
-  '/assets/textures/snow/diff_2k.jpg',
-  '/assets/textures/snow/nor_2k.jpg',
-  '/assets/textures/snow/rough_2k.jpg',
-  '/assets/textures/snow/ao_2k.jpg',
-  '/assets/textures/wood/diff_2k.jpg',
-  '/assets/textures/wood/nor_2k.jpg',
-  '/assets/textures/wood/rough_2k.jpg',
-  '/assets/textures/wood/ao_2k.jpg',
-  '/assets/textures/paper/diff_2k.jpg',
-  '/assets/textures/paper/nor_2k.jpg',
-  '/assets/textures/paper/rough_2k.jpg',
-]
-
-const PRELOAD_BINARY_URLS = [
-  '/assets/hdr/golden_hour.hdr',
-  '/assets/hdr/night_sky.hdr',
-  '/assets/models/lantern.glb',
-  '/draco/draco_decoder.wasm',
-  '/draco/draco_wasm_wrapper.js',
-  '/audio/song.mp3',
-]
 
 const sampleGlyphPoints = (
   glyph: string,
@@ -89,38 +63,10 @@ const sampleGlyphPoints = (
 const easeInOutCubic = (t: number): number =>
   t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2
 
-const preloadImageWithTimeout = (url: string, timeoutMs: number): Promise<void> =>
-  new Promise((resolve) => {
-    const img = new Image()
-    let settled = false
-    const done = () => {
-      if (settled) return
-      settled = true
-      window.clearTimeout(timer)
-      resolve()
-    }
-    const timer = window.setTimeout(done, timeoutMs)
-    img.onload = done
-    img.onerror = done
-    img.src = url
-  })
-
-const preloadFetchWithTimeout = (
-  url: string,
-  method: 'GET' | 'HEAD',
-  timeoutMs: number
-): Promise<void> => {
-  const ctrl = new AbortController()
-  const timer = window.setTimeout(() => ctrl.abort(), timeoutMs)
-  return fetch(url, { method, cache: 'force-cache', signal: ctrl.signal })
-    .then(() => undefined)
-    .catch(() => undefined)
-    .finally(() => window.clearTimeout(timer))
-}
-
 export function Loading() {
   const setScene = useAppStore((s) => s.setScene)
   const unlockAudio = useAppStore((s) => s.unlockAudio)
+  const audioUnlocked = useAppStore((s) => s.audioUnlocked)
   const reducedMotion = useAppStore((s) => s.reducedMotion)
   const tabHidden = useAppStore((s) => s.tabHidden)
 
@@ -135,46 +81,17 @@ export function Loading() {
   const bgCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const digitCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const morphProgressRef = useRef(0)
-  const assetRatioRef = useRef(0)
+  const assetRatioRef = useRef(assetPreloader.getRatio())
   const exitingRef = useRef(false)
   const tabHiddenRef = useRef(tabHidden)
   tabHiddenRef.current = tabHidden
   exitingRef.current = exiting
 
   useEffect(() => {
-    let active = true
-    const totalTasks =
-      1 + PRELOAD_IMAGE_URLS.length + PRELOAD_BINARY_URLS.length + 1
-    let completed = 0
-
-    const markOneDone = () => {
-      if (!active) return
-      completed += 1
-      assetRatioRef.current = Math.min(1, completed / totalTasks)
-    }
-
-    const fontPromise =
-      document.fonts && document.fonts.ready
-        ? document.fonts.ready.catch(() => undefined).finally(markOneDone)
-        : Promise.resolve().then(markOneDone)
-
-    const imagePromises = PRELOAD_IMAGE_URLS.map((url) =>
-      preloadImageWithTimeout(url, 6000).finally(markOneDone)
-    )
-
-    const binaryPromises = PRELOAD_BINARY_URLS.map((url) =>
-      preloadFetchWithTimeout(url, 'GET', 7000).finally(markOneDone)
-    )
-
-    const audioProbe = preloadFetchWithTimeout('/audio/voice.mp3', 'HEAD', 2500).finally(
-      markOneDone
-    )
-
-    void Promise.all([fontPromise, ...imagePromises, ...binaryPromises, audioProbe])
-
-    return () => {
-      active = false
-    }
+    assetPreloader.start()
+    return assetPreloader.subscribe((ratio) => {
+      assetRatioRef.current = ratio
+    })
   }, [])
 
   useEffect(() => {
@@ -461,10 +378,12 @@ export function Loading() {
     }
   }, [reducedMotion])
 
-  const handleBegin = async () => {
-    if (exiting || !ready) return
+  const triggerExitToWorld = useCallback(async (needsUnlock: boolean) => {
+    if (exitingRef.current) return
     setExiting(true)
-    await unlockAudio()
+    if (needsUnlock) {
+      await unlockAudio()
+    }
     audioManager.playChime(1.08)
     window.setTimeout(
       () => {
@@ -472,6 +391,18 @@ export function Loading() {
       },
       reducedMotion ? 160 : 380
     )
+  }, [reducedMotion, setScene, unlockAudio])
+
+  useEffect(() => {
+    if (!ready) return
+    if ((audioUnlocked || audioManager.isAudioUnlocked()) && audioManager.isSongPlaying()) {
+      void triggerExitToWorld(false)
+    }
+  }, [audioUnlocked, ready, triggerExitToWorld])
+
+  const handleBegin = async () => {
+    if (exiting || !ready) return
+    await triggerExitToWorld(true)
   }
 
   return (
@@ -707,7 +638,7 @@ export function Loading() {
           }}
         >
           <AnimatePresence mode="wait">
-            {!ready ? (
+            {!ready || ((audioUnlocked || audioManager.isAudioUnlocked()) && audioManager.isSongPlaying()) ? (
               <motion.div
                 key="loading-bar-state"
                 initial={{ opacity: 0 }}

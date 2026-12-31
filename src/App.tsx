@@ -2,6 +2,7 @@ import { Suspense, lazy, useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { audioManager } from './audio/audioManager'
 import type { Active3DMode } from './motion/sceneClock'
+import { Intro } from './scenes/Intro'
 import { Loading } from './scenes/Loading'
 import { loadDraftFromDb, saveDraftToDb } from './storage/draftDb'
 import { useAppStore } from './store/useAppStore'
@@ -36,13 +37,20 @@ export function App() {
   const setReducedMotion = useAppStore((s) => s.setReducedMotion)
   const setTabHidden = useAppStore((s) => s.setTabHidden)
 
-  const [canvasWarm, setCanvasWarm] = useState(scene !== 'loading')
+  const [canvasWarm, setCanvasWarm] = useState(
+    scene !== 'intro' && scene !== 'loading'
+  )
 
   useEffect(() => {
-    audioManager.initSong()
+    if (scene === 'intro') {
+      audioManager.prepareSongOnly()
+    } else {
+      audioManager.initSong()
+    }
   }, [])
 
   useEffect(() => {
+    if (scene === 'intro') return
     if (scene !== 'loading') {
       setCanvasWarm(true)
       return
@@ -106,7 +114,7 @@ export function App() {
       ? 'finale'
       : 'idle'
 
-  const canvasPaused = scene === 'loading' || scene === 'editor'
+  const canvasPaused = scene === 'intro' || scene === 'loading' || scene === 'editor'
 
   const envelopePhotos = useMemo(
     () =>
@@ -116,7 +124,7 @@ export function App() {
     [draft.items]
   )
 
-  const transitionDuration = reducedMotion ? 0.28 : 0.95
+  const transitionDuration = reducedMotion ? 0.28 : 0.98
 
   return (
     <>
@@ -133,7 +141,7 @@ export function App() {
       <AnimatePresence mode="sync">
         <motion.div
           key={scene}
-          initial={{ opacity: scene === 'loading' ? 1 : 0 }}
+          initial={{ opacity: scene === 'intro' ? 1 : 0 }}
           animate={{ opacity: 1 }}
           exit={{
             opacity: 0,
@@ -146,6 +154,7 @@ export function App() {
           style={{ position: 'relative', zIndex: 10, minHeight: '100vh' }}
         >
           <Suspense fallback={<div className="scene-shell" />}>
+            {scene === 'intro' && <Intro />}
             {scene === 'loading' && <Loading />}
             {scene === 'world' && <ScrollToLake />}
             {scene === 'envelope' && <Envelope />}

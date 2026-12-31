@@ -1,4 +1,5 @@
 export type SceneId =
+  | 'intro'
   | 'loading'
   | 'world'
   | 'envelope'
@@ -8,6 +9,7 @@ export type SceneId =
   | 'finale'
 
 export const SCENE_ORDER: SceneId[] = [
+  'intro',
   'loading',
   'world',
   'envelope',

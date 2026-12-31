@@ -37,14 +37,16 @@ class AudioManager {
   private songStarted = false
   private songFailed = false
   private songFirstFadeDone = false
+  private songDeferred = false
   private songRampRaf = 0
   private gestureBound = false
   private lifecycleBound = false
   private removeGestureListeners: (() => void) | null = null
 
-  public initSong(): void {
+  public prepareSongOnly(): void {
     if (typeof window === 'undefined' || this.songInitialized) return
     this.songInitialized = true
+    this.songDeferred = true
 
     const audio = new Audio('/audio/song.mp3')
     audio.loop = true
@@ -57,10 +59,46 @@ class AudioManager {
       }
     })
     this.songAudio = audio
-
-    this.bindGestureFallback()
     this.bindLifecycleResume()
-    void this.tryStartSong()
+  }
+
+  public initSong(): void {
+    if (typeof window === 'undefined') return
+    if (!this.songInitialized) {
+      this.prepareSongOnly()
+    }
+    this.songDeferred = false
+    this.bindGestureFallback()
+    void this.tryStartSong(2000)
+  }
+
+  public async unlockContextOnly(): Promise<void> {
+    this.prepareSongOnly()
+    const ctx = this.ensureContext()
+    if (!ctx) return
+    if (ctx.state === 'suspended') {
+      await ctx.resume().catch(() => {})
+    }
+    if (!this.unlocked) {
+      this.unlocked = true
+      await this.probePublicAudio()
+      this.startAmbientLayers()
+    }
+    this.applySceneMix(this.currentScene)
+  }
+
+  public async startSongWithCrossfade(fadeMs = 2000): Promise<void> {
+    this.prepareSongOnly()
+    this.songDeferred = false
+    await this.tryStartSong(fadeMs)
+  }
+
+  public isAudioUnlocked(): boolean {
+    return this.unlocked
+  }
+
+  public isSongPlaying(): boolean {
+    return this.songStarted || this.songFailed
   }
 
   private bindGestureFallback(): void {
@@ -151,14 +189,14 @@ class AudioManager {
     this.songRampRaf = requestAnimationFrame(step)
   }
 
-  private async tryStartSong(): Promise<void> {
-    if (!this.songAudio || this.songFailed) return
+  private async tryStartSong(overrideFadeMs?: number): Promise<void> {
+    if (!this.songAudio || this.songFailed || this.songDeferred) return
     if (!this.songAudio.paused && this.songStarted) return
     try {
       await this.songAudio.play()
       this.songStarted = true
       this.removeGestureListeners?.()
-      const fadeMs = this.songFirstFadeDone ? 600 : 2000
+      const fadeMs = overrideFadeMs ?? (this.songFirstFadeDone ? 600 : 2000)
       this.songFirstFadeDone = true
       this.rampSongVolume(this.getTargetSongVolume(), fadeMs)
     } catch {
@@ -291,6 +329,7 @@ class AudioManager {
     if (!this.ctx || !this.windGain || !this.lakeGain || !this.musicFallbackGain) return
     const now = this.ctx.currentTime
     const mix: Record<SceneId, { wind: number; lake: number; fallback: number }> = {
+      intro: { wind: 0, lake: 0, fallback: 0 },
       loading: { wind: 0, lake: 0, fallback: 0 },
       world: { wind: 0.055, lake: 0.048, fallback: 0.09 },
       envelope: { wind: 0.032, lake: 0.038, fallback: 0.1 },

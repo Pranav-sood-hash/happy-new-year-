@@ -14,6 +14,11 @@ export const APP_CONFIG = {
   toYear: '2027',
   recipientName: 'My Dearest',
   senderName: 'Always Yours',
+  intro: {
+    eyebrow: 'December 31, 2026',
+    buttonLabel: 'Tap to open your New Year',
+    skipLabel: 'Skip',
+  },
   loading: {
     eyebrow: 'December 31',
     subtitle: 'A quiet winter story awaits',
