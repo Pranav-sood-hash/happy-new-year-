@@ -1,23 +1,19 @@
-import { useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
+import { motionState } from '../motion/sceneClock'
 import { getPBRTextures } from './textures'
 
 export function Envelope3DModel({
-  tiltX,
-  tiltY,
-  openingStep,
   reducedMotion,
   photoUrls,
 }: {
-  tiltX: number
-  tiltY: number
-  openingStep: 0 | 1 | 2 | 3
   reducedMotion: boolean
   photoUrls: string[]
 }) {
   const rootRef = useRef<THREE.Group>(null)
   const flapRef = useRef<THREE.Group>(null)
+  const sealGroupRef = useRef<THREE.Group>(null)
   const leftSealRef = useRef<THREE.Mesh>(null)
   const rightSealRef = useRef<THREE.Mesh>(null)
   const cardRef = useRef<THREE.Mesh>(null)
@@ -44,83 +40,111 @@ export function Envelope3DModel({
     })
   }, [photoUrls])
 
+  useEffect(() => {
+    return () => {
+      flapGeometry.dispose()
+      polaroidTextures.forEach((t) => t.dispose())
+    }
+  }, [flapGeometry, polaroidTextures])
+
   useFrame((state, delta) => {
     const step = Math.min(delta, 0.05)
     const t = state.clock.elapsedTime
+    const openingStep = motionState.envelopeOpeningStep
+    const tiltX = motionState.envelopeTiltX
+    const tiltY = motionState.envelopeTiltY
+
     if (rootRef.current) {
       const bob = reducedMotion || openingStep > 0 ? 0 : Math.sin(t * 1.45) * 0.09
-      rootRef.current.position.y = THREE.MathUtils.lerp(
+      rootRef.current.position.y = THREE.MathUtils.damp(
         rootRef.current.position.y,
         0.15 + bob,
-        step * 6
+        6,
+        step
       )
-      rootRef.current.rotation.x = THREE.MathUtils.lerp(
+      rootRef.current.rotation.x = THREE.MathUtils.damp(
         rootRef.current.rotation.x,
         openingStep > 0 ? -0.14 : tiltX * 0.25,
-        step * 6
+        7,
+        step
       )
-      rootRef.current.rotation.y = THREE.MathUtils.lerp(
+      rootRef.current.rotation.y = THREE.MathUtils.damp(
         rootRef.current.rotation.y,
         openingStep > 0 ? 0 : tiltY * 0.28,
-        step * 6
+        7,
+        step
       )
       const targetScale = openingStep === 3 ? 1.42 : 1
       rootRef.current.scale.setScalar(
-        THREE.MathUtils.lerp(rootRef.current.scale.x, targetScale, step * 5)
+        THREE.MathUtils.damp(rootRef.current.scale.x, targetScale, 5.5, step)
       )
     }
 
     if (flapRef.current) {
       const targetFlap = openingStep >= 1 ? -Math.PI * 0.92 : 0.015
-      flapRef.current.rotation.x = THREE.MathUtils.lerp(
+      flapRef.current.rotation.x = THREE.MathUtils.damp(
         flapRef.current.rotation.x,
         targetFlap,
-        step * 7
+        7,
+        step
       )
+    }
+
+    if (sealGroupRef.current) {
+      sealGroupRef.current.visible = openingStep < 2
     }
 
     if (leftSealRef.current && rightSealRef.current) {
       const crack = openingStep >= 1 ? 1 : 0
-      leftSealRef.current.position.x = THREE.MathUtils.lerp(
+      leftSealRef.current.position.x = THREE.MathUtils.damp(
         leftSealRef.current.position.x,
         -crack * 0.24,
-        step * 8
+        8,
+        step
       )
-      leftSealRef.current.rotation.z = THREE.MathUtils.lerp(
+      leftSealRef.current.rotation.z = THREE.MathUtils.damp(
         leftSealRef.current.rotation.z,
         crack * 0.35,
-        step * 8
+        8,
+        step
       )
-      rightSealRef.current.position.x = THREE.MathUtils.lerp(
+      rightSealRef.current.position.x = THREE.MathUtils.damp(
         rightSealRef.current.position.x,
         crack * 0.24,
-        step * 8
+        8,
+        step
       )
-      rightSealRef.current.rotation.z = THREE.MathUtils.lerp(
+      rightSealRef.current.rotation.z = THREE.MathUtils.damp(
         rightSealRef.current.rotation.z,
         -crack * 0.35,
-        step * 8
+        8,
+        step
       )
     }
 
     if (cardRef.current) {
       const targetCardY = openingStep >= 3 ? 2.4 : openingStep >= 2 ? 1.35 : 0
       const targetCardZ = openingStep >= 2 ? 0.16 : 0.01
-      cardRef.current.position.y = THREE.MathUtils.lerp(
+      cardRef.current.position.y = THREE.MathUtils.damp(
         cardRef.current.position.y,
         targetCardY,
-        step * 6
+        6,
+        step
       )
-      cardRef.current.position.z = THREE.MathUtils.lerp(
+      cardRef.current.position.z = THREE.MathUtils.damp(
         cardRef.current.position.z,
         targetCardZ,
-        step * 6
+        6,
+        step
       )
     }
 
-    if (trailRef.current && !reducedMotion) {
-      trailRef.current.position.x = Math.cos(t * 1.1) * 2.15
-      trailRef.current.position.y = Math.sin(t * 1.1) * 1.35 + 0.15
+    if (trailRef.current) {
+      trailRef.current.visible = openingStep < 2
+      if (!reducedMotion && openingStep < 2) {
+        trailRef.current.position.x = Math.cos(t * 1.1) * 2.15
+        trailRef.current.position.y = Math.sin(t * 1.1) * 1.35 + 0.15
+      }
     }
   })
 
@@ -193,7 +217,7 @@ export function Envelope3DModel({
           </mesh>
         </group>
 
-        <group position={[0, -0.05, 0.065]} visible={openingStep < 2}>
+        <group ref={sealGroupRef} position={[0, -0.05, 0.065]}>
           <mesh ref={leftSealRef} rotation={[Math.PI / 2, 0, 0]} castShadow>
             <cylinderGeometry args={[0.28, 0.3, 0.06, 20, 1, false, 0, Math.PI]} />
             <meshPhysicalMaterial
@@ -253,12 +277,10 @@ export function Envelope3DModel({
         </group>
       </group>
 
-      {openingStep < 2 && (
-        <mesh ref={trailRef} position={[2.1, 0.15, 0.1]}>
-          <sphereGeometry args={[0.055, 10, 10]} />
-          <meshBasicMaterial color={[2.3, 1.85, 1.05]} toneMapped={false} />
-        </mesh>
-      )}
+      <mesh ref={trailRef} position={[2.1, 0.15, 0.1]}>
+        <sphereGeometry args={[0.055, 10, 10]} />
+        <meshBasicMaterial color={[2.3, 1.85, 1.05]} toneMapped={false} />
+      </mesh>
 
       {polaroidTextures.map((tex, idx) => {
         const ang = (idx / Math.max(1, polaroidTextures.length)) * Math.PI * 2 - 0.5
@@ -289,25 +311,17 @@ export function Envelope3DModel({
   )
 }
 
-export function HeroSkyLantern3D({
-  fold,
-  swell,
-  rise,
-  midnight,
-  reducedMotion,
-}: {
-  fold: number
-  swell: number
-  rise: number
-  midnight: number
-  reducedMotion: boolean
-}) {
+export function HeroSkyLantern3D({ reducedMotion }: { reducedMotion: boolean }) {
   const paper = useMemo(() => getPBRTextures('paper', 1, 4), [])
   const timeUniform = useRef({ value: 0 })
   const opacityUniform = useRef({ value: 1 })
 
-  const opacity = Math.max(0, 1 - Math.max(0, (midnight - 0.75) / 0.25))
-  opacityUniform.current.value = swell * opacity
+  const heroGroupRef = useRef<THREE.Group>(null)
+  const foldGroupRef = useRef<THREE.Group>(null)
+  const foldMatRef = useRef<THREE.MeshPhysicalMaterial>(null)
+  const bodyGroupRef = useRef<THREE.Group>(null)
+  const capMatRef = useRef<THREE.MeshStandardMaterial>(null)
+  const lightRef = useRef<THREE.PointLight>(null)
 
   const lanternMaterial = useMemo(() => {
     const mat = new THREE.MeshPhysicalMaterial({
@@ -369,69 +383,98 @@ diffuseColor.a = uLanternOpacity;`
     return mat
   }, [paper])
 
+  useEffect(() => {
+    return () => {
+      lanternMaterial.dispose()
+    }
+  }, [lanternMaterial])
+
   useFrame((_, delta) => {
-    if (reducedMotion) return
-    timeUniform.current.value += Math.min(delta, 0.05)
+    const step = Math.min(delta, 0.05)
+    if (!reducedMotion) {
+      timeUniform.current.value += step
+    }
+
+    const fold = motionState.lanternFold
+    const swell = motionState.lanternSwell
+    const rise = motionState.lanternRise
+    const midnight = motionState.lanternMidnight
+    const opacity = Math.max(0, 1 - Math.max(0, (midnight - 0.75) / 0.25))
+    opacityUniform.current.value = swell * opacity
+
+    if (heroGroupRef.current) {
+      heroGroupRef.current.position.set(0, 1.6 + rise * 14 + midnight * 10, 2.2 - rise * 4)
+      heroGroupRef.current.scale.setScalar(Math.max(0.14, 1 - midnight * 0.85))
+    }
+
+    if (foldGroupRef.current && foldMatRef.current) {
+      foldGroupRef.current.visible = swell < 0.85
+      foldGroupRef.current.rotation.x = fold * 0.45
+      foldGroupRef.current.scale.set(1, Math.max(0.32, 1 - fold * 0.65), 1)
+      foldMatRef.current.opacity = Math.max(0, 1 - swell)
+    }
+
+    if (bodyGroupRef.current) {
+      bodyGroupRef.current.visible = swell > 0.15 && opacity > 0.02
+    }
+    if (capMatRef.current) {
+      capMatRef.current.emissiveIntensity = 0.65 * opacity
+    }
+    if (lightRef.current) {
+      lightRef.current.intensity = 4.5 * swell * opacity
+    }
   })
 
-  const yPos = 1.6 + rise * 14 + midnight * 10
-  const scale = Math.max(0.14, 1 - midnight * 0.85)
-
   return (
-    <group position={[0, yPos, 2.2 - rise * 4]} scale={scale}>
-      {swell < 0.85 && (
-        <group
-          rotation={[fold * 0.45, 0, 0]}
-          scale={[1, Math.max(0.32, 1 - fold * 0.65), 1]}
-        >
-          <mesh castShadow>
-            <boxGeometry args={[1.4, 1.8, 0.04]} />
-            <meshPhysicalMaterial
-              map={paper.map}
-              normalMap={paper.normalMap}
-              color="#F5E9D3"
-              roughness={0.82}
-              transmission={0.18}
-              thickness={0.07}
-              transparent
-              opacity={1 - swell}
-            />
-          </mesh>
-        </group>
-      )}
-
-      {swell > 0.15 && opacity > 0.02 && (
-        <group>
-          <mesh material={lanternMaterial}>
-            <cylinderGeometry args={[0.66, 0.44, 1.48, 20, 1, true]} />
-          </mesh>
-          <mesh position={[0, 0.74, 0]} rotation={[Math.PI / 2, 0, 0]}>
-            <circleGeometry args={[0.66, 20]} />
-            <meshStandardMaterial
-              color="#C87538"
-              emissive="#A64E1C"
-              emissiveIntensity={0.65 * opacity}
-              roughness={0.86}
-              side={THREE.DoubleSide}
-            />
-          </mesh>
-          <mesh position={[0, -0.72, 0]} rotation={[Math.PI / 2, 0, 0]}>
-            <torusGeometry args={[0.44, 0.025, 8, 20]} />
-            <meshStandardMaterial color="#3A261A" roughness={0.6} />
-          </mesh>
-          <mesh position={[0, -0.58, 0]}>
-            <sphereGeometry args={[0.16, 12, 12]} />
-            <meshBasicMaterial color={[2.8, 2.2, 1.35]} toneMapped={false} />
-          </mesh>
-          <pointLight
-            position={[0, -0.45, 0]}
-            color="#F2A65A"
-            intensity={4.5 * swell * opacity}
-            distance={18}
-            decay={2}
+    <group ref={heroGroupRef} position={[0, 1.6, 2.2]}>
+      <group ref={foldGroupRef}>
+        <mesh castShadow>
+          <boxGeometry args={[1.4, 1.8, 0.04]} />
+          <meshPhysicalMaterial
+            ref={foldMatRef}
+            map={paper.map}
+            normalMap={paper.normalMap}
+            color="#F5E9D3"
+            roughness={0.82}
+            transmission={0.18}
+            thickness={0.07}
+            transparent
           />
-        </group>
-      )}
+        </mesh>
+      </group>
+
+      <group ref={bodyGroupRef} visible={false}>
+        <mesh material={lanternMaterial}>
+          <cylinderGeometry args={[0.66, 0.44, 1.48, 20, 1, true]} />
+        </mesh>
+        <mesh position={[0, 0.74, 0]} rotation={[Math.PI / 2, 0, 0]}>
+          <circleGeometry args={[0.66, 20]} />
+          <meshStandardMaterial
+            ref={capMatRef}
+            color="#C87538"
+            emissive="#A64E1C"
+            emissiveIntensity={0.65}
+            roughness={0.86}
+            side={THREE.DoubleSide}
+          />
+        </mesh>
+        <mesh position={[0, -0.72, 0]} rotation={[Math.PI / 2, 0, 0]}>
+          <torusGeometry args={[0.44, 0.025, 8, 20]} />
+          <meshStandardMaterial color="#3A261A" roughness={0.6} />
+        </mesh>
+        <mesh position={[0, -0.58, 0]}>
+          <sphereGeometry args={[0.16, 12, 12]} />
+          <meshBasicMaterial color={[2.8, 2.2, 1.35]} toneMapped={false} />
+        </mesh>
+        <pointLight
+          ref={lightRef}
+          position={[0, -0.45, 0]}
+          color="#F2A65A"
+          intensity={0}
+          distance={18}
+          decay={2}
+        />
+      </group>
     </group>
   )
 }

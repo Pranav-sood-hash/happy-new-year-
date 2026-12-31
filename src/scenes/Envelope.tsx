@@ -1,58 +1,60 @@
-import { Suspense, lazy, useState, type PointerEvent } from 'react'
+import { useEffect, useState, type PointerEvent } from 'react'
 import { motion } from 'framer-motion'
 import { APP_CONFIG } from '../config'
 import { audioManager } from '../audio/audioManager'
+import { motionState, resetEnvelopeMotion } from '../motion/sceneClock'
 import { useAppStore } from '../store/useAppStore'
-
-const WinterCanvas3D = lazy(() => import('../components/WinterCanvas3D'))
 
 export function Envelope() {
   const setScene = useAppStore((s) => s.setScene)
   const unlockAudio = useAppStore((s) => s.unlockAudio)
   const audioUnlocked = useAppStore((s) => s.audioUnlocked)
   const reducedMotion = useAppStore((s) => s.reducedMotion)
-  const items = useAppStore((s) => s.draft.items)
 
-  const [tilt, setTilt] = useState({ rx: 0, ry: 0 })
-  const [openingStep, setOpeningStep] = useState<0 | 1 | 2 | 3>(0)
+  const [opening, setOpening] = useState(false)
 
-  const photoUrls = items
-    .filter((item) => item.kind === 'photo' && item.src)
-    .map((item) => item.src as string)
+  useEffect(() => {
+    resetEnvelopeMotion()
+  }, [])
 
   const handlePointerMove = (e: PointerEvent<HTMLDivElement>) => {
-    if (reducedMotion || openingStep > 0) return
+    if (reducedMotion || motionState.envelopeOpeningStep > 0) return
     const rect = e.currentTarget.getBoundingClientRect()
-    const nx = (e.clientX - rect.left) / rect.width - 0.5
-    const ny = (e.clientY - rect.top) / rect.height - 0.5
-    setTilt({
-      rx: -ny,
-      ry: nx,
-    })
+    motionState.envelopeTiltX = -((e.clientY - rect.top) / rect.height - 0.5)
+    motionState.envelopeTiltY = (e.clientX - rect.left) / rect.width - 0.5
   }
 
   const handlePointerLeave = () => {
-    setTilt({ rx: 0, ry: 0 })
+    motionState.envelopeTiltX = 0
+    motionState.envelopeTiltY = 0
   }
 
   const handleOpen = async () => {
-    if (openingStep > 0) return
+    if (motionState.envelopeOpeningStep > 0) return
+    setOpening(true)
     if (!audioUnlocked) {
       await unlockAudio()
     }
     audioManager.playPaperOpen()
-    setTilt({ rx: 0, ry: 0 })
-    setOpeningStep(1)
+    motionState.envelopeTiltX = 0
+    motionState.envelopeTiltY = 0
+    motionState.envelopeOpeningStep = 1
 
     if (reducedMotion) {
-      window.setTimeout(() => setOpeningStep(3), 180)
-      window.setTimeout(() => setScene('editor'), 520)
+      window.setTimeout(() => {
+        motionState.envelopeOpeningStep = 3
+      }, 180)
+      window.setTimeout(() => setScene('editor'), 480)
       return
     }
 
-    window.setTimeout(() => setOpeningStep(2), 380)
-    window.setTimeout(() => setOpeningStep(3), 900)
-    window.setTimeout(() => setScene('editor'), 1620)
+    window.setTimeout(() => {
+      motionState.envelopeOpeningStep = 2
+    }, 360)
+    window.setTimeout(() => {
+      motionState.envelopeOpeningStep = 3
+    }, 840)
+    window.setTimeout(() => setScene('editor'), 1350)
   }
 
   return (
@@ -65,19 +67,9 @@ export function Envelope() {
         overflow: 'hidden',
         display: 'grid',
         placeItems: 'center',
-        backgroundColor: 'var(--color-black)',
+        backgroundColor: 'transparent',
       }}
     >
-      <Suspense fallback={null}>
-        <WinterCanvas3D
-          mode="envelope"
-          envelopeTiltX={tilt.rx}
-          envelopeTiltY={tilt.ry}
-          envelopeOpeningStep={openingStep}
-          envelopePhotos={photoUrls}
-        />
-      </Suspense>
-
       <section
         style={{
           position: 'relative',
@@ -96,8 +88,8 @@ export function Envelope() {
       >
         <motion.div
           initial={{ opacity: 0, y: -8 }}
-          animate={{ opacity: openingStep >= 3 ? 0 : 1, y: 0 }}
-          transition={{ duration: 0.6 }}
+          animate={{ opacity: opening ? 0 : 1, y: 0 }}
+          transition={{ duration: 0.65, ease: [0.22, 1, 0.36, 1] }}
         >
           <p
             style={{
@@ -138,7 +130,8 @@ export function Envelope() {
         />
 
         <motion.p
-          animate={{ opacity: openingStep > 0 ? 0 : 0.92 }}
+          animate={{ opacity: opening ? 0 : 0.92 }}
+          transition={{ duration: 0.45 }}
           style={{
             margin: 0,
             fontSize: '0.95rem',

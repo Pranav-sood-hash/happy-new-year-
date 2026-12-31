@@ -1,22 +1,31 @@
-import { useMemo, useRef } from 'react'
+import { useMemo, useRef, type MutableRefObject } from 'react'
 import { Environment, useEnvironment } from '@react-three/drei'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 
 interface AtmosphereRigProps {
-  timeOfDay: number
+  timeOfDayRef: MutableRefObject<number>
   quality: 'high' | 'low'
   reducedMotion: boolean
 }
 
+const GOLDEN_SUN = new THREE.Color('#FFB26B')
+const BLUE_SUN = new THREE.Color('#6F8FD6')
+const MOON_SUN = new THREE.Color('#9BB5E8')
+const GOLDEN_FOG = new THREE.Color('#A86F6A')
+const BLUE_FOG = new THREE.Color('#18254A')
+const NIGHT_FOG = new THREE.Color('#060812')
+const GOLDEN_HEMI = new THREE.Color('#F6B88F')
+const NIGHT_HEMI = new THREE.Color('#4E67A3')
+
 export function AtmosphereRig({
-  timeOfDay,
+  timeOfDayRef,
   quality,
   reducedMotion,
 }: AtmosphereRigProps) {
   const skyUniforms = useMemo(
     () => ({
-      uTimeOfDay: { value: timeOfDay },
+      uTimeOfDay: { value: timeOfDayRef.current },
       uGoldenZenith: { value: new THREE.Color('#273256') },
       uGoldenHorizon: { value: new THREE.Color('#F29A63') },
       uGoldenGlow: { value: new THREE.Color('#FFE0A3') },
@@ -32,49 +41,46 @@ export function AtmosphereRig({
   const nightEnv = useEnvironment({ files: '/assets/hdr/night_sky.hdr' })
 
   const sunLightRef = useRef<THREE.DirectionalLight>(null)
+  const hemiLightRef = useRef<THREE.HemisphereLight>(null)
   const fogRef = useRef<THREE.FogExp2>(null)
-
-  const goldenWeight = Math.max(0, 1 - timeOfDay * 1.6)
-  const blueWeight =
-    timeOfDay <= 0.55
-      ? timeOfDay / 0.55
-      : Math.max(0, 1 - (timeOfDay - 0.55) / 0.45)
-  const nightWeight = Math.max(0, (timeOfDay - 0.45) / 0.55)
-
-  const sunColor = useMemo(() => {
-    const c = new THREE.Color('#FFB26B')
-    const blue = new THREE.Color('#6F8FD6')
-    const moon = new THREE.Color('#9BB5E8')
-    if (timeOfDay < 0.55) {
-      c.lerp(blue, timeOfDay / 0.55)
-    } else {
-      c.copy(blue).lerp(moon, (timeOfDay - 0.55) / 0.45)
-    }
-    return c
-  }, [timeOfDay])
-
-  const fogColor = useMemo(() => {
-    const c = new THREE.Color('#A86F6A')
-    const blue = new THREE.Color('#18254A')
-    const night = new THREE.Color('#060812')
-    if (timeOfDay < 0.55) {
-      c.lerp(blue, timeOfDay / 0.55)
-    } else {
-      c.copy(blue).lerp(night, (timeOfDay - 0.55) / 0.45)
-    }
-    return c
-  }, [timeOfDay])
-
-  const sunPosition = useMemo<[number, number, number]>(() => {
-    const elevation = 13 - timeOfDay * 9
-    const azimuth = -24 + timeOfDay * 16
-    return [azimuth, Math.max(3.5, elevation), -42]
-  }, [timeOfDay])
+  const hazeMatRef = useRef<THREE.MeshBasicMaterial>(null)
+  const isNightEnv = timeOfDayRef.current >= 0.62
 
   useFrame(() => {
-    skyUniforms.uTimeOfDay.value = timeOfDay
+    const t = timeOfDayRef.current
+    skyUniforms.uTimeOfDay.value = t
+
+    const goldenWeight = Math.max(0, 1 - t * 1.6)
+    const blueWeight = t <= 0.55 ? t / 0.55 : Math.max(0, 1 - (t - 0.55) / 0.45)
+
     if (fogRef.current) {
-      fogRef.current.color.copy(fogColor)
+      if (t < 0.55) {
+        fogRef.current.color.copy(GOLDEN_FOG).lerp(BLUE_FOG, t / 0.55)
+      } else {
+        fogRef.current.color.copy(BLUE_FOG).lerp(NIGHT_FOG, (t - 0.55) / 0.45)
+      }
+      fogRef.current.density = 0.014 + goldenWeight * 0.008
+    }
+
+    if (sunLightRef.current) {
+      const elevation = Math.max(3.5, 13 - t * 9)
+      const azimuth = -24 + t * 16
+      sunLightRef.current.position.set(azimuth, elevation, -42)
+      if (t < 0.55) {
+        sunLightRef.current.color.copy(GOLDEN_SUN).lerp(BLUE_SUN, t / 0.55)
+      } else {
+        sunLightRef.current.color.copy(BLUE_SUN).lerp(MOON_SUN, (t - 0.55) / 0.45)
+      }
+      sunLightRef.current.intensity = 0.45 + goldenWeight * 2.25 + blueWeight * 0.45
+    }
+
+    if (hemiLightRef.current) {
+      hemiLightRef.current.color.copy(GOLDEN_HEMI).lerp(NIGHT_HEMI, Math.min(1, t * 1.4))
+      hemiLightRef.current.intensity = 0.32 + goldenWeight * 0.35 + blueWeight * 0.25
+    }
+
+    if (hazeMatRef.current) {
+      hazeMatRef.current.opacity = 0.06 * goldenWeight
     }
   })
 
@@ -121,19 +127,15 @@ export function AtmosphereRig({
   `
 
   const shadowMapSize = quality === 'high' ? 2048 : 1024
-  const envMap = timeOfDay < 0.62 ? goldenEnv : nightEnv
-  const envIntensity =
-    goldenWeight * 0.85 + blueWeight * 0.52 + nightWeight * 0.36
 
   return (
     <>
-      <fogExp2
-        ref={fogRef}
-        attach="fog"
-        args={[fogColor, 0.014 + goldenWeight * 0.008]}
-      />
+      <fogExp2 ref={fogRef} attach="fog" args={[GOLDEN_FOG, 0.022]} />
 
-      <Environment map={envMap} environmentIntensity={envIntensity} />
+      <Environment
+        map={isNightEnv ? nightEnv : goldenEnv}
+        environmentIntensity={isNightEnv ? 0.38 : 0.78}
+      />
 
       <mesh scale={190}>
         <sphereGeometry args={[1, 32, 24]} />
@@ -146,19 +148,13 @@ export function AtmosphereRig({
         />
       </mesh>
 
-      <hemisphereLight
-        args={[
-          timeOfDay < 0.55 ? '#F6B88F' : '#4E67A3',
-          '#101528',
-          0.32 + goldenWeight * 0.35 + blueWeight * 0.25,
-        ]}
-      />
+      <hemisphereLight ref={hemiLightRef} args={['#F6B88F', '#101528', 0.65]} />
 
       <directionalLight
         ref={sunLightRef}
-        position={sunPosition}
-        color={sunColor}
-        intensity={0.45 + goldenWeight * 2.25 + blueWeight * 0.45}
+        position={[-24, 13, -42]}
+        color="#FFB26B"
+        intensity={2.6}
         castShadow
         shadow-mapSize={[shadowMapSize, shadowMapSize]}
         shadow-camera-near={5}
@@ -171,13 +167,14 @@ export function AtmosphereRig({
         shadow-normalBias={0.03}
       />
 
-      {!reducedMotion && goldenWeight > 0.15 && (
+      {!reducedMotion && (
         <mesh position={[0, 0.6, -12]} rotation={[-Math.PI / 2, 0, 0]}>
           <ringGeometry args={[2, 34, 48]} />
           <meshBasicMaterial
+            ref={hazeMatRef}
             color="#F6B88E"
             transparent
-            opacity={0.06 * goldenWeight}
+            opacity={0.06}
             depthWrite={false}
           />
         </mesh>

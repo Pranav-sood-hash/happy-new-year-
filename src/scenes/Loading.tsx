@@ -216,10 +216,10 @@ export function Loading() {
 
       const timePct = Math.min(100, (elapsed / 3.55) * 100)
       const assetPct = assetRatioRef.current * 100
-      const combined = Math.min(timePct, assetPct)
+      const combined = Math.round(Math.min(timePct, assetPct))
       if (combined > maxShown) {
         maxShown = combined
-        setProgress(Math.round(maxShown))
+        setProgress(maxShown)
       }
 
       if (elapsed >= 3.55 && assetRatioRef.current >= 1) {
@@ -469,7 +469,7 @@ export function Loading() {
       () => {
         setScene('world')
       },
-      reducedMotion ? 260 : 820
+      reducedMotion ? 160 : 380
     )
   }
 
@@ -772,22 +772,34 @@ export function Loading() {
                 >
                   <div
                     style={{
-                      position: 'relative',
-                      height: '100%',
-                      width: `${progress}%`,
+                      position: 'absolute',
+                      inset: 0,
+                      transformOrigin: 'left center',
+                      transform: `scaleX(${progress / 100})`,
                       background:
                         'linear-gradient(90deg, rgba(232,201,138,0.45) 0%, #E8C98A 65%, #FFF4DC 100%)',
-                      transition: 'width 0.12s linear',
+                      transition: 'transform 0.14s cubic-bezier(0.22, 1, 0.36, 1)',
+                      willChange: 'transform',
                     }}
-                  >
-                    {progress > 0 && (
+                  />
+                  {progress > 0 && (
+                    <div
+                      aria-hidden="true"
+                      style={{
+                        position: 'absolute',
+                        inset: 0,
+                        transform: `translate3d(${progress - 100}%, 0, 0)`,
+                        transition: 'transform 0.14s cubic-bezier(0.22, 1, 0.36, 1)',
+                        willChange: 'transform',
+                        pointerEvents: 'none',
+                      }}
+                    >
                       <span
-                        aria-hidden="true"
                         style={{
                           position: 'absolute',
-                          right: -3,
+                          right: -3.5,
                           top: '50%',
-                          transform: 'translateY(-50%)',
+                          marginTop: -3.5,
                           width: 7,
                           height: 7,
                           borderRadius: '50%',
@@ -796,8 +808,8 @@ export function Loading() {
                             '0 0 10px 3px rgba(242, 166, 90, 0.9), 0 0 18px 6px rgba(232, 201, 138, 0.45)',
                         }}
                       />
-                    )}
-                  </div>
+                    </div>
+                  )}
                 </div>
               </motion.div>
             ) : (

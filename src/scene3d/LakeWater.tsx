@@ -1,16 +1,20 @@
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef, type MutableRefObject } from 'react'
 import { MeshReflectorMaterial } from '@react-three/drei'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { getWaterNormalTexture } from './textures'
 
+const GOLDEN_WATER = new THREE.Color('#1B2232')
+const BLUE_WATER = new THREE.Color('#0B152B')
+const NIGHT_WATER = new THREE.Color('#060A18')
+
 export function LakeWater({
   quality,
-  timeOfDay,
+  timeOfDayRef,
   reducedMotion,
 }: {
   quality: 'high' | 'low'
-  timeOfDay: number
+  timeOfDayRef: MutableRefObject<number>
   reducedMotion: boolean
 }) {
   const waterNormal = useMemo(() => getWaterNormalTexture(), [])
@@ -66,15 +70,21 @@ diffuseColor.rgb = mix(diffuseColor.rgb, newMerge.rgb * mixStrength, clamp(mirro
   }, [])
 
   useFrame((_, delta) => {
-    if (reducedMotion) return
-    const step = Math.min(delta, 0.05)
-    timeUniformRef.current.value += step
+    if (!reducedMotion) {
+      timeUniformRef.current.value += Math.min(delta, 0.05)
+    }
+    if (matRef.current) {
+      const t = timeOfDayRef.current
+      if (t < 0.55) {
+        matRef.current.color.copy(GOLDEN_WATER).lerp(BLUE_WATER, t / 0.55)
+      } else {
+        matRef.current.color.copy(BLUE_WATER).lerp(NIGHT_WATER, (t - 0.55) / 0.45)
+      }
+    }
   })
 
   const isPhone = typeof window !== 'undefined' && window.innerWidth < 768
   const reflectionRes = quality === 'high' && !isPhone ? 1024 : 512
-  const waterTint =
-    timeOfDay < 0.5 ? '#1B2232' : timeOfDay < 0.85 ? '#0B152B' : '#060A18'
 
   return (
     <mesh position={[0, 0, -10]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
@@ -90,7 +100,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, newMerge.rgb * mixStrength, clamp(mirro
         minDepthThreshold={0.35}
         maxDepthThreshold={1.25}
         depthToBlurRatioBias={0.32}
-        color={waterTint}
+        color="#1B2232"
         metalness={0.28}
         mirror={0.86}
         normalMap={waterNormal}

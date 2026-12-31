@@ -1,6 +1,15 @@
-import { Component, Suspense, type ReactNode, useEffect, useRef } from 'react'
-import { Canvas, useFrame, useThree } from '@react-three/fiber'
+import {
+  Component,
+  Suspense,
+  type MutableRefObject,
+  type ReactNode,
+  useEffect,
+  useRef,
+} from 'react'
+import { Canvas, advance, useFrame, useThree } from '@react-three/fiber'
+import gsap from 'gsap'
 import * as THREE from 'three'
+import { motionState, type Active3DMode } from '../motion/sceneClock'
 import { useAppStore } from '../store/useAppStore'
 import { AtmosphereRig } from './AtmosphereRig'
 import { MountainTerrain } from './MountainTerrain'
@@ -17,23 +26,10 @@ import {
 import { Envelope3DModel, HeroSkyLantern3D } from './EnvelopeModel'
 import { PostEffects } from './PostEffects'
 
-export type PhotorealMode = 'world' | 'envelope' | 'lantern' | 'countdown' | 'finale'
-export type FireworksMode = 'none' | 'distant' | 'bloom' | 'finale'
-
 export interface PhotorealSceneProps {
-  mode: PhotorealMode
-  scrollProgress?: number
-  revealStage?: number
-  fireworksMode?: FireworksMode
-  envelopeTiltX?: number
-  envelopeTiltY?: number
-  envelopeOpeningStep?: 0 | 1 | 2 | 3
+  mode: Active3DMode
+  paused?: boolean
   envelopePhotos?: string[]
-  lanternFold?: number
-  lanternDip?: number
-  lanternSwell?: number
-  lanternRise?: number
-  lanternMidnight?: number
 }
 
 class WebGLErrorBoundary extends Component<
@@ -50,29 +46,105 @@ class WebGLErrorBoundary extends Component<
   }
 }
 
+function GsapTickerBridge({ active }: { active: boolean }) {
+  const rootState = useThree((s) => s)
+  const compiledRef = useRef(false)
+
+  useEffect(() => {
+    if (!compiledRef.current) {
+      compiledRef.current = true
+      try {
+        rootState.gl.compile(rootState.scene, rootState.camera)
+      } catch {
+        compiledRef.current = true
+      }
+    }
+  }, [rootState])
+
+  useEffect(() => {
+    if (!active) return
+    const tick = (timeSeconds: number) => {
+      advance(timeSeconds * 1000, true, rootState.get())
+    }
+    gsap.ticker.add(tick)
+    return () => {
+      gsap.ticker.remove(tick)
+    }
+  }, [active, rootState])
+
+  return null
+}
+
+function AutoFpsGovernor({ active }: { active: boolean }) {
+  const quality = useAppStore((s) => s.quality)
+  const setQuality = useAppStore((s) => s.setQuality)
+  const elapsedRef = useRef(0)
+  const windowFramesRef = useRef(0)
+  const windowTimeRef = useRef(0)
+  const lowStreakRef = useRef(0)
+  const downgradedRef = useRef(false)
+
+  useEffect(() => {
+    elapsedRef.current = 0
+    windowFramesRef.current = 0
+    windowTimeRef.current = 0
+    lowStreakRef.current = 0
+  }, [active])
+
+  useFrame((_, delta) => {
+    if (!active || quality !== 'high' || downgradedRef.current) return
+    const step = Math.min(delta, 0.25)
+    elapsedRef.current += step
+    if (elapsedRef.current < 2.5) return
+
+    windowFramesRef.current += 1
+    windowTimeRef.current += step
+    if (windowTimeRef.current >= 1.5) {
+      const fps = windowFramesRef.current / windowTimeRef.current
+      windowFramesRef.current = 0
+      windowTimeRef.current = 0
+      if (fps < 45) {
+        lowStreakRef.current += 1
+        if (lowStreakRef.current >= 2) {
+          downgradedRef.current = true
+          setQuality('low')
+        }
+      } else {
+        lowStreakRef.current = 0
+      }
+    }
+  })
+
+  return null
+}
+
 function CameraController({
   mode,
-  scrollProgress,
-  lanternDip,
-  lanternRise,
-  lanternMidnight,
   reducedMotion,
+  timeOfDayRef,
 }: {
-  mode: PhotorealMode
-  scrollProgress: number
-  lanternDip: number
-  lanternRise: number
-  lanternMidnight: number
+  mode: Active3DMode
   reducedMotion: boolean
+  timeOfDayRef: MutableRefObject<number>
 }) {
   const { camera } = useThree()
   const posTarget = useRef(new THREE.Vector3(0, 6.2, 22))
   const lookTarget = useRef(new THREE.Vector3(0, 2.2, -14))
   const currentLook = useRef(new THREE.Vector3(0, 2.2, -14))
 
-  useEffect(() => {
-    if (mode === 'world') {
-      const zoomP = Math.min(1, Math.max(0, (scrollProgress - 0.25) / 0.75))
+  useFrame((_, delta) => {
+    const step = Math.min(delta, 0.05)
+
+    const targetMood =
+      mode === 'world'
+        ? Math.min(0.68, motionState.scrollProgress * 0.68)
+        : 1.0
+    timeOfDayRef.current = reducedMotion
+      ? targetMood
+      : THREE.MathUtils.damp(timeOfDayRef.current, targetMood, 3.8, step)
+
+    if (mode === 'world' || mode === 'idle') {
+      const zoomP = Math.min(1, Math.max(0, (motionState.scrollProgress - 0.25) / 0.75))
       posTarget.current.set(
         0,
         THREE.MathUtils.lerp(6.4, 2.3, zoomP),
@@ -87,19 +159,22 @@ function CameraController({
       posTarget.current.set(0, 1.62, 9.6)
       lookTarget.current.set(0, 1.5, 5.2)
     } else if (mode === 'lantern') {
+      const dip = motionState.lanternDip
+      const rise = motionState.lanternRise
+      const midnight = motionState.lanternMidnight
       const camY = reducedMotion
-        ? 1.8 + lanternRise * 8
-        : 1.75 - lanternDip * 1.15 + lanternRise * 13.8 + lanternMidnight * 9.5
-      const camZ = 6.9 - lanternRise * 2.5
+        ? 1.8 + rise * 8
+        : 1.75 - dip * 1.15 + rise * 13.8 + midnight * 9.5
+      const camZ = 6.9 - rise * 2.5
       posTarget.current.set(0, camY, camZ)
       lookTarget.current.set(
         0,
-        1.6 + lanternDip * 1.1 + lanternRise * 14.5 + lanternMidnight * 14,
-        2.2 - lanternRise * 4.5
+        1.6 + dip * 1.1 + rise * 14.5 + midnight * 14,
+        2.2 - rise * 4.5
       )
     } else if (mode === 'countdown') {
-      posTarget.current.set(0, 18, 8)
-      lookTarget.current.set(0, 26, -12)
+      posTarget.current.set(0, 23.9, 4.4)
+      lookTarget.current.set(0, 31.2, -10)
     } else {
       posTarget.current.set(0, 2.2, 8.2)
       lookTarget.current.set(0, 3.1, -14)
@@ -108,89 +183,75 @@ function CameraController({
     if (reducedMotion) {
       camera.position.copy(posTarget.current)
       currentLook.current.copy(lookTarget.current)
-      camera.lookAt(currentLook.current)
+    } else {
+      camera.position.x = THREE.MathUtils.damp(camera.position.x, posTarget.current.x, 4.8, step)
+      camera.position.y = THREE.MathUtils.damp(camera.position.y, posTarget.current.y, 4.8, step)
+      camera.position.z = THREE.MathUtils.damp(camera.position.z, posTarget.current.z, 4.8, step)
+      currentLook.current.x = THREE.MathUtils.damp(currentLook.current.x, lookTarget.current.x, 4.8, step)
+      currentLook.current.y = THREE.MathUtils.damp(currentLook.current.y, lookTarget.current.y, 4.8, step)
+      currentLook.current.z = THREE.MathUtils.damp(currentLook.current.z, lookTarget.current.z, 4.8, step)
     }
-  }, [
-    camera,
-    lanternDip,
-    lanternMidnight,
-    lanternRise,
-    mode,
-    reducedMotion,
-    scrollProgress,
-  ])
-
-  useFrame((_, delta) => {
-    const step = Math.min(delta, 0.05)
-    camera.position.lerp(posTarget.current, reducedMotion ? 1 : step * 4.5)
-    currentLook.current.lerp(lookTarget.current, reducedMotion ? 1 : step * 4.5)
     camera.lookAt(currentLook.current)
   })
 
   return null
 }
 
-function SceneContents(props: PhotorealSceneProps) {
+function SceneContents({
+  mode,
+  paused,
+  envelopePhotos,
+}: PhotorealSceneProps) {
   const quality = useAppStore((s) => s.quality)
   const reducedMotion = useAppStore((s) => s.reducedMotion)
+  const tabHidden = useAppStore((s) => s.tabHidden)
 
-  const scrollProgress = props.scrollProgress ?? 0
-  const revealStage = props.revealStage ?? 6
+  const timeOfDayRef = useRef(mode === 'world' || mode === 'idle' ? 0 : 1)
+  const landscapeGroupRef = useRef<THREE.Group>(null)
+  const lanternsGroupRef = useRef<THREE.Group>(null)
 
-  const timeOfDay =
-    props.mode === 'world'
-      ? Math.min(0.68, scrollProgress * 0.68)
-      : 1.0
+  const isWorldMode = mode === 'world' || mode === 'idle'
+  const activeTick = !paused && !tabHidden
 
-  const pineSpread =
-    props.mode === 'world' ? Math.min(1, Math.max(0, scrollProgress / 0.3)) : 1
-  const dockProgress =
-    props.mode === 'world'
-      ? Math.min(1, Math.max(0, (scrollProgress - 0.6) / 0.4))
-      : 1
-  const lanternsLit = props.mode === 'world' ? dockProgress : 1
-
-  const showLandscape =
-    props.mode !== 'countdown' && (props.mode !== 'lantern' || (props.lanternMidnight ?? 0) < 0.85)
-  const starVisibility =
-    props.mode === 'world'
-      ? Math.max(0.08, (timeOfDay - 0.35) * 1.4)
-      : props.mode === 'lantern'
-      ? 0.55 + (props.lanternMidnight ?? 0) * 0.45
-      : 0.95
+  useFrame(() => {
+    if (landscapeGroupRef.current) {
+      const hideLandscape =
+        mode === 'countdown' || (mode === 'lantern' && motionState.lanternMidnight >= 0.86)
+      landscapeGroupRef.current.visible = !hideLandscape
+    }
+    if (lanternsGroupRef.current) {
+      lanternsGroupRef.current.visible =
+        mode === 'lantern' && motionState.lanternSwell > 0.25
+    }
+  })
 
   const snowCount =
-    props.mode === 'world'
+    mode === 'world'
       ? quality === 'high'
         ? 420
         : 200
-      : props.mode === 'envelope'
+      : mode === 'envelope'
       ? quality === 'high'
         ? 180
         : 90
       : 0
 
-  const lanternCount =
-    props.mode === 'lantern' && (props.lanternSwell ?? 0) > 0.25
-      ? quality === 'high'
-        ? 28
-        : 14
-      : 0
+  const lanternCount = quality === 'high' ? 28 : 14
 
   return (
     <>
+      <GsapTickerBridge active={activeTick} />
+      <AutoFpsGovernor active={activeTick && mode !== 'idle'} />
+
       <CameraController
-        mode={props.mode}
-        scrollProgress={scrollProgress}
-        lanternDip={props.lanternDip ?? 0}
-        lanternRise={props.lanternRise ?? 0}
-        lanternMidnight={props.lanternMidnight ?? 0}
+        mode={mode}
         reducedMotion={reducedMotion}
+        timeOfDayRef={timeOfDayRef}
       />
 
       <Suspense fallback={null}>
         <AtmosphereRig
-          timeOfDay={timeOfDay}
+          timeOfDayRef={timeOfDayRef}
           quality={quality}
           reducedMotion={reducedMotion}
         />
@@ -198,77 +259,50 @@ function SceneContents(props: PhotorealSceneProps) {
 
       <NightStarDome
         count={quality === 'high' ? 420 : 210}
-        visibility={starVisibility}
+        visibility={mode === 'world' ? 0.45 : 0.95}
         reducedMotion={reducedMotion}
       />
 
-      {showLandscape && (
-        <group>
-          {revealStage >= 1 && (
-            <MountainTerrain quality={quality} timeOfDay={timeOfDay} />
-          )}
-          {revealStage >= 3 && (
-            <InstancedForest quality={quality} pineSpread={pineSpread} />
-          )}
-          {revealStage >= 4 && (
-            <LakeWater
-              quality={quality}
-              timeOfDay={timeOfDay}
-              reducedMotion={reducedMotion}
-            />
-          )}
-          <CabinAndDock
-            quality={quality}
-            dockProgress={dockProgress}
-            lanternsLit={lanternsLit}
-            cabinVisible={revealStage >= 5}
-            showCouple={props.mode === 'finale'}
-            reducedMotion={reducedMotion}
-          />
-        </group>
-      )}
+      <group ref={landscapeGroupRef}>
+        <MountainTerrain quality={quality} timeOfDayRef={timeOfDayRef} />
+        <InstancedForest quality={quality} isWorldMode={isWorldMode} />
+        <LakeWater
+          quality={quality}
+          timeOfDayRef={timeOfDayRef}
+          reducedMotion={reducedMotion}
+        />
+        <CabinAndDock
+          quality={quality}
+          isWorldMode={isWorldMode}
+          showCouple={mode === 'finale'}
+          reducedMotion={reducedMotion}
+        />
+      </group>
 
       {snowCount > 0 && (
         <Snowfall3D count={snowCount} reducedMotion={reducedMotion} />
       )}
 
-      {props.mode === 'envelope' && (
+      {mode === 'envelope' && (
         <Envelope3DModel
-          tiltX={props.envelopeTiltX ?? 0}
-          tiltY={props.envelopeTiltY ?? 0}
-          openingStep={props.envelopeOpeningStep ?? 0}
           reducedMotion={reducedMotion}
-          photoUrls={props.envelopePhotos ?? []}
+          photoUrls={envelopePhotos ?? []}
         />
       )}
 
-      {props.mode === 'lantern' && (
-        <HeroSkyLantern3D
-          fold={props.lanternFold ?? 0}
-          swell={props.lanternSwell ?? 0}
-          rise={props.lanternRise ?? 0}
-          midnight={props.lanternMidnight ?? 0}
-          reducedMotion={reducedMotion}
-        />
-      )}
+      {mode === 'lantern' && <HeroSkyLantern3D reducedMotion={reducedMotion} />}
 
-      {lanternCount > 0 && (
+      <group ref={lanternsGroupRef} visible={mode === 'lantern'}>
         <FloatingSkyLanterns3D
           count={lanternCount}
-          shrinking={(props.lanternMidnight ?? 0) > 0.2}
+          shrinking={mode === 'lantern'}
           reducedMotion={reducedMotion}
         />
-      )}
+      </group>
 
-      {props.fireworksMode && props.fireworksMode !== 'none' && (
-        <Fireworks3D
-          mode={props.fireworksMode}
-          quality={quality}
-          reducedMotion={reducedMotion}
-        />
-      )}
+      <Fireworks3D quality={quality} reducedMotion={reducedMotion} />
 
-      {props.mode === 'finale' && (
+      {mode === 'finale' && (
         <GoldRain3D
           count={quality === 'high' ? 180 : 90}
           reducedMotion={reducedMotion}
@@ -278,9 +312,9 @@ function SceneContents(props: PhotorealSceneProps) {
       <PostEffects
         quality={quality}
         reducedMotion={reducedMotion}
-        timeOfDay={timeOfDay}
-        bloomIntensity={props.mode === 'finale' ? 0.5 : 0.36}
-        enableDof={props.mode === 'envelope'}
+        timeOfDayRef={timeOfDayRef}
+        bloomIntensity={mode === 'finale' ? 0.5 : 0.36}
+        enableDof={mode === 'envelope'}
         focusDistance={0.018}
         focalLength={0.028}
         bokehScale={1.25}
@@ -291,36 +325,30 @@ function SceneContents(props: PhotorealSceneProps) {
 
 export default function PhotorealScene3D(props: PhotorealSceneProps) {
   const quality = useAppStore((s) => s.quality)
-  const tabHidden = useAppStore((s) => s.tabHidden)
-
-  const exposure =
-    props.mode === 'world' && (props.scrollProgress ?? 0) < 0.4
-      ? 1.08
-      : props.mode === 'world'
-      ? 0.96
-      : 0.92
 
   return (
     <WebGLErrorBoundary>
       <div
         aria-hidden="true"
         style={{
-          position: 'absolute',
+          position: 'fixed',
           inset: 0,
           pointerEvents: 'none',
           zIndex: 2,
+          opacity: props.paused ? 0 : 1,
+          transition: 'opacity 0.9s cubic-bezier(0.22, 1, 0.36, 1)',
         }}
       >
         <Canvas
           shadows
           dpr={quality === 'high' ? [1, 1.5] : [1, 1.2]}
           camera={{ position: [0, 6.2, 22.5], fov: 46, near: 0.2, far: 260 }}
-          frameloop={tabHidden ? 'never' : 'always'}
+          frameloop="never"
           gl={{
             antialias: quality === 'high',
             powerPreference: 'high-performance',
             toneMapping: THREE.ACESFilmicToneMapping,
-            toneMappingExposure: exposure,
+            toneMappingExposure: 1.0,
           }}
         >
           <SceneContents {...props} />

@@ -1,12 +1,13 @@
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useRef, type MutableRefObject } from 'react'
 import { Bloom, DepthOfField, EffectComposer, ToneMapping } from '@react-three/postprocessing'
 import { ToneMappingMode } from 'postprocessing'
+import { useFrame } from '@react-three/fiber'
 import { ColorGradeEffectImpl } from './ColorGradeEffect'
 
 interface PostEffectsProps {
   quality: 'high' | 'low'
   reducedMotion: boolean
-  timeOfDay: number
+  timeOfDayRef: MutableRefObject<number>
   bloomIntensity?: number
   enableDof?: boolean
   focusDistance?: number
@@ -17,7 +18,7 @@ interface PostEffectsProps {
 export function PostEffects({
   quality,
   reducedMotion,
-  timeOfDay,
+  timeOfDayRef,
   bloomIntensity = 0.38,
   enableDof = false,
   focusDistance = 0.018,
@@ -27,20 +28,25 @@ export function PostEffects({
   const colorGradeEffect = useMemo(
     () =>
       new ColorGradeEffectImpl({
-        mood: timeOfDay,
+        mood: timeOfDayRef.current,
         grainStrength: reducedMotion ? 0 : 0.016,
         vignetteDarkness: 0.28,
       }),
     []
   )
 
-  useEffect(() => {
+  const qualityRef = useRef(quality)
+  const reducedRef = useRef(reducedMotion)
+  qualityRef.current = quality
+  reducedRef.current = reducedMotion
+
+  useFrame(() => {
     colorGradeEffect.setParams(
-      timeOfDay,
-      reducedMotion ? 0 : quality === 'high' ? 0.016 : 0.011,
+      timeOfDayRef.current,
+      reducedRef.current ? 0 : qualityRef.current === 'high' ? 0.016 : 0.011,
       0.28
     )
-  }, [colorGradeEffect, quality, reducedMotion, timeOfDay])
+  })
 
   useEffect(() => {
     return () => {

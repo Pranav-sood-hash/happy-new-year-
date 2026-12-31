@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react'
+import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
+import { motionState } from '../motion/sceneClock'
 import { sampleTerrainHeight } from './MountainTerrain'
 
 interface TreePlacement {
@@ -37,6 +39,8 @@ const buildDetailedPineGeometry = (): {
     const cap = new THREE.ConeGeometry(tier.r * 0.78, tier.h * 0.52, 8)
     cap.translate(0, tier.y + tier.h * 0.27, 0)
     snowGeoms.push(cap)
+    cone.dispose()
+    cap.dispose()
   })
 
   const mergeGeoms = (list: THREE.BufferGeometry[]): THREE.BufferGeometry => {
@@ -87,6 +91,7 @@ const buildLowDetailPineGeometry = (): THREE.BufferGeometry => {
       positions.push(pos.getX(i), pos.getY(i), pos.getZ(i))
       normals.push(nor.getX(i), nor.getY(i), nor.getZ(i))
     }
+    g.dispose()
   }
   const merged = new THREE.BufferGeometry()
   merged.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
@@ -96,10 +101,10 @@ const buildLowDetailPineGeometry = (): THREE.BufferGeometry => {
 
 export function InstancedForest({
   quality,
-  pineSpread,
+  isWorldMode,
 }: {
   quality: 'high' | 'low'
-  pineSpread: number
+  isWorldMode: boolean
 }) {
   const targetCount = quality === 'high' ? 210 : 110
 
@@ -147,6 +152,17 @@ export function InstancedForest({
   const foliageRef = useRef<THREE.InstancedMesh>(null)
   const snowRef = useRef<THREE.InstancedMesh>(null)
   const farRef = useRef<THREE.InstancedMesh>(null)
+  const leftPineRef = useRef<THREE.Group>(null)
+  const rightPineRef = useRef<THREE.Group>(null)
+
+  useEffect(() => {
+    return () => {
+      detailed.trunk.dispose()
+      detailed.foliage.dispose()
+      detailed.snowCaps.dispose()
+      lowDetail.dispose()
+    }
+  }, [detailed, lowDetail])
 
   useEffect(() => {
     const dummy = new THREE.Object3D()
@@ -172,6 +188,29 @@ export function InstancedForest({
     })
     if (farRef.current) farRef.current.instanceMatrix.needsUpdate = true
   }, [lod0Trees, lod1Trees])
+
+  useFrame((_, delta) => {
+    const spread = isWorldMode
+      ? Math.min(1, Math.max(0, motionState.scrollProgress / 0.3))
+      : 1
+    const step = Math.min(delta, 0.05)
+    if (leftPineRef.current) {
+      leftPineRef.current.position.x = THREE.MathUtils.damp(
+        leftPineRef.current.position.x,
+        -4.2 - spread * 9.5,
+        8,
+        step
+      )
+    }
+    if (rightPineRef.current) {
+      rightPineRef.current.position.x = THREE.MathUtils.damp(
+        rightPineRef.current.position.x,
+        4.5 + spread * 9.5,
+        8,
+        step
+      )
+    }
+  })
 
   return (
     <group>
@@ -222,7 +261,7 @@ export function InstancedForest({
         </instancedMesh>
       )}
 
-      <group position={[-4.2 - pineSpread * 9.5, -0.2, 13.5]} scale={1.15}>
+      <group ref={leftPineRef} position={[-4.2, -0.2, 13.5]} scale={1.15}>
         <mesh geometry={detailed.trunk} castShadow>
           <meshStandardMaterial color="#332219" roughness={0.95} />
         </mesh>
@@ -234,7 +273,7 @@ export function InstancedForest({
         </mesh>
       </group>
 
-      <group position={[4.5 + pineSpread * 9.5, -0.2, 13.2]} scale={1.2}>
+      <group ref={rightPineRef} position={[4.5, -0.2, 13.2]} scale={1.2}>
         <mesh geometry={detailed.trunk} castShadow>
           <meshStandardMaterial color="#332219" roughness={0.95} />
         </mesh>

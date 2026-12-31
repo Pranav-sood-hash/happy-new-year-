@@ -1,9 +1,12 @@
-import { Suspense, lazy, useEffect } from 'react'
+import { Suspense, lazy, useEffect, useMemo, useState } from 'react'
+import { AnimatePresence, motion } from 'framer-motion'
 import { AudioControls } from './components/AudioControls'
+import type { Active3DMode } from './motion/sceneClock'
 import { Loading } from './scenes/Loading'
 import { loadDraftFromDb, saveDraftToDb } from './storage/draftDb'
 import { useAppStore } from './store/useAppStore'
 
+const WinterCanvas3D = lazy(() => import('./components/WinterCanvas3D'))
 const ScrollToLake = lazy(() =>
   import('./scenes/ScrollToLake').then((m) => ({ default: m.ScrollToLake }))
 )
@@ -27,10 +30,26 @@ export function App() {
   const scene = useAppStore((s) => s.scene)
   const draft = useAppStore((s) => s.draft)
   const draftHydrated = useAppStore((s) => s.draftHydrated)
+  const reducedMotion = useAppStore((s) => s.reducedMotion)
   const hydrateDraft = useAppStore((s) => s.hydrateDraft)
   const markDraftHydrated = useAppStore((s) => s.markDraftHydrated)
   const setReducedMotion = useAppStore((s) => s.setReducedMotion)
   const setTabHidden = useAppStore((s) => s.setTabHidden)
+
+  const [canvasWarm, setCanvasWarm] = useState(scene !== 'loading')
+
+  useEffect(() => {
+    if (scene !== 'loading') {
+      setCanvasWarm(true)
+      return
+    }
+    const timer = window.setTimeout(() => {
+      setCanvasWarm(true)
+      void import('./scenes/ScrollToLake')
+      void import('./scenes/Envelope')
+    }, 180)
+    return () => window.clearTimeout(timer)
+  }, [scene])
 
   useEffect(() => {
     let active = true
@@ -70,18 +89,71 @@ export function App() {
     return () => document.removeEventListener('visibilitychange', onVisibilityChange)
   }, [setTabHidden])
 
+  const active3DMode: Active3DMode =
+    scene === 'world'
+      ? 'world'
+      : scene === 'envelope'
+      ? 'envelope'
+      : scene === 'lantern'
+      ? 'lantern'
+      : scene === 'countdown'
+      ? 'countdown'
+      : scene === 'finale'
+      ? 'finale'
+      : 'idle'
+
+  const canvasPaused = scene === 'loading' || scene === 'editor'
+
+  const envelopePhotos = useMemo(
+    () =>
+      draft.items
+        .filter((item) => item.kind === 'photo' && item.src)
+        .map((item) => item.src as string),
+    [draft.items]
+  )
+
+  const transitionDuration = reducedMotion ? 0.28 : 0.95
+
   return (
     <>
       <AudioControls />
-      <Suspense fallback={<div className="scene-shell" />}>
-        {scene === 'loading' && <Loading />}
-        {scene === 'world' && <ScrollToLake />}
-        {scene === 'envelope' && <Envelope />}
-        {scene === 'editor' && <LetterEditor />}
-        {scene === 'lantern' && <SkyLantern />}
-        {scene === 'countdown' && <Countdown />}
-        {scene === 'finale' && <Finale />}
-      </Suspense>
+
+      {canvasWarm && (
+        <Suspense fallback={null}>
+          <WinterCanvas3D
+            mode={active3DMode}
+            paused={canvasPaused}
+            envelopePhotos={envelopePhotos}
+          />
+        </Suspense>
+      )}
+
+      <AnimatePresence mode="sync">
+        <motion.div
+          key={scene}
+          initial={{ opacity: scene === 'loading' ? 1 : 0 }}
+          animate={{ opacity: 1 }}
+          exit={{
+            opacity: 0,
+            position: 'fixed',
+            inset: 0,
+            zIndex: 25,
+            pointerEvents: 'none',
+          }}
+          transition={{ duration: transitionDuration, ease: [0.22, 1, 0.36, 1] }}
+          style={{ position: 'relative', zIndex: 10, minHeight: '100vh' }}
+        >
+          <Suspense fallback={<div className="scene-shell" />}>
+            {scene === 'loading' && <Loading />}
+            {scene === 'world' && <ScrollToLake />}
+            {scene === 'envelope' && <Envelope />}
+            {scene === 'editor' && <LetterEditor />}
+            {scene === 'lantern' && <SkyLantern />}
+            {scene === 'countdown' && <Countdown />}
+            {scene === 'finale' && <Finale />}
+          </Suspense>
+        </motion.div>
+      </AnimatePresence>
     </>
   )
 }

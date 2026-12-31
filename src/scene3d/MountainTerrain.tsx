@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef, type MutableRefObject } from 'react'
+import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { getPBRTextures } from './textures'
 
@@ -59,25 +60,26 @@ export const sampleTerrainHeight = (x: number, z: number): number => {
 
 export function MountainTerrain({
   quality,
-  timeOfDay,
+  timeOfDayRef,
 }: {
   quality: 'high' | 'low'
-  timeOfDay: number
+  timeOfDayRef: MutableRefObject<number>
 }) {
   const segments = quality === 'high' ? 148 : 88
   const anisotropy = quality === 'high' ? 8 : 2
 
   const rock = useMemo(() => getPBRTextures('rock', 12, anisotropy), [anisotropy])
   const snow = useMemo(() => getPBRTextures('snow', 14, anisotropy), [anisotropy])
-  const moodUniform = useRef({ value: timeOfDay })
+  const moodUniform = useRef({ value: timeOfDayRef.current })
   const sunUniform = useRef({ value: new THREE.Vector3(-24, 13, -42) })
 
-  useEffect(() => {
-    moodUniform.current.value = timeOfDay
-    const elevation = Math.max(3.5, 13 - timeOfDay * 9)
-    const azimuth = -24 + timeOfDay * 16
+  useFrame(() => {
+    const t = timeOfDayRef.current
+    moodUniform.current.value = t
+    const elevation = Math.max(3.5, 13 - t * 9)
+    const azimuth = -24 + t * 16
     sunUniform.current.value.set(azimuth, elevation, -42)
-  }, [timeOfDay])
+  })
 
   const geometry = useMemo(() => {
     const geom = new THREE.PlaneGeometry(176, 148, segments, segments)
@@ -167,7 +169,12 @@ roughnessFactor = mix(roughnessFactor, clamp(snowRoughSample * 0.92, 0.55, 0.92)
     return mat
   }, [rock, snow])
 
-  return (
-    <mesh geometry={geometry} material={material} receiveShadow castShadow />
-  )
+  useEffect(() => {
+    return () => {
+      geometry.dispose()
+      material.dispose()
+    }
+  }, [geometry, material])
+
+  return <mesh geometry={geometry} material={material} receiveShadow castShadow />
 }

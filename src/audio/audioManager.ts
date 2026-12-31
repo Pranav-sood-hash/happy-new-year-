@@ -191,9 +191,21 @@ class AudioManager {
     }
     const target = mix[scene]
     const duckFactor = this.voiceDucking ? 0.32 : 1
-    this.windGain.gain.setTargetAtTime(target.wind * duckFactor, now, 0.8)
-    this.lakeGain.gain.setTargetAtTime(target.lake * duckFactor, now, 0.8)
-    this.musicGain.gain.setTargetAtTime(target.music * duckFactor, now, 0.9)
+    const crossfadeTC = 0.55
+    this.windGain.gain.cancelScheduledValues(now)
+    this.lakeGain.gain.cancelScheduledValues(now)
+    this.musicGain.gain.cancelScheduledValues(now)
+    this.windGain.gain.setTargetAtTime(target.wind * duckFactor, now, crossfadeTC)
+    this.lakeGain.gain.setTargetAtTime(target.lake * duckFactor, now, crossfadeTC)
+    this.musicGain.gain.setTargetAtTime(target.music * duckFactor, now, crossfadeTC)
+
+    const extWeights = { wind: 0.45, lake: 0.4, music: 0.55 }
+    ;(['wind', 'lake', 'music'] as const).forEach((key) => {
+      const el = this.externalPlayers[key]
+      if (!el) return
+      const targetVol = this.volume * extWeights[key] * (target[key] / 0.2) * duckFactor
+      el.volume = Math.max(0, Math.min(1, targetVol))
+    })
   }
 
   private getNoiseBuffer(ctx: AudioContext): AudioBuffer {

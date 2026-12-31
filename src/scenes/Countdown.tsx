@@ -1,9 +1,8 @@
-import { Suspense, lazy, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
 import { audioManager } from '../audio/audioManager'
+import { motionState } from '../motion/sceneClock'
 import { useAppStore } from '../store/useAppStore'
-
-const WinterCanvas3D = lazy(() => import('../components/WinterCanvas3D'))
 
 interface DigitTwoParticle {
   sx: number
@@ -50,6 +49,7 @@ export function Countdown() {
   tabHiddenRef.current = tabHidden
 
   useEffect(() => {
+    motionState.fireworksMode = 'none'
     audioManager.setSceneMix('countdown')
     let active = true
     let elapsed = 0
@@ -86,11 +86,12 @@ export function Countdown() {
           setShakeKey((k) => k + 1)
           audioManager.playTick(1)
         }
-      } else if (elapsed < 4.5) {
+      } else if (elapsed < 4.1) {
         if (firedStep !== 0) {
           firedStep = 0
           setStep(0)
           setShakeKey((k) => k + 1)
+          motionState.fireworksMode = 'bloom'
           audioManager.playFireworkBurst(0.95)
         }
       } else {
@@ -180,16 +181,9 @@ export function Countdown() {
         overflow: 'hidden',
         display: 'grid',
         placeItems: 'center',
-        backgroundColor: 'var(--color-black)',
+        backgroundColor: 'transparent',
       }}
     >
-      <Suspense fallback={null}>
-        <WinterCanvas3D
-          mode="countdown"
-          fireworksMode={step === 0 ? 'bloom' : 'none'}
-        />
-      </Suspense>
-
       <motion.div
         key={shakeKey}
         animate={

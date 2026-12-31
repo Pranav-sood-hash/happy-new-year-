@@ -1,19 +1,20 @@
-import { Suspense, lazy, useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { APP_CONFIG } from '../config'
 import { audioManager } from '../audio/audioManager'
+import { motionState } from '../motion/sceneClock'
 import { useAppStore } from '../store/useAppStore'
 
-const WinterCanvas3D = lazy(() => import('../components/WinterCanvas3D'))
-
 interface WorldProps {
-  scrollProgress: number
+  atDockEnd: boolean
+  subscribeProgress: (cb: (progress: number) => void) => () => void
   onReachDockClick: () => void
   onQuickScrollToDock: () => void
 }
 
 export function World({
-  scrollProgress,
+  atDockEnd,
+  subscribeProgress,
   onReachDockClick,
   onQuickScrollToDock,
 }: WorldProps) {
@@ -24,12 +25,15 @@ export function World({
   const [isMobile, setIsMobile] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth < 768 : false
   )
-  const [revealStage, setRevealStage] = useState(reducedMotion ? 6 : 0)
+  const [showScrollHint, setShowScrollHint] = useState(false)
   const [revealedLines, setRevealedLines] = useState(
     reducedMotion ? APP_CONFIG.world.handwrittenLines.length : 0
   )
   const [activeStarId, setActiveStarId] = useState<string | null>(null)
   const [visitedStars, setVisitedStars] = useState<string[]>([])
+
+  const textSectionRef = useRef<HTMLElement | null>(null)
+  const hintWrapRef = useRef<HTMLDivElement | null>(null)
 
   useEffect(() => {
     const onResize = () => setIsMobile(window.innerWidth < 768)
@@ -39,13 +43,23 @@ export function World({
 
   useEffect(() => {
     if (reducedMotion) {
-      setRevealStage(6)
+      motionState.revealStage = 6
+      motionState.fireworksMode = 'distant'
       setRevealedLines(APP_CONFIG.world.handwrittenLines.length)
+      setShowScrollHint(true)
       return
     }
 
     const stageTimers = [0, 600, 1200, 1800, 2400, 3000].map((ms, idx) =>
-      window.setTimeout(() => setRevealStage(idx + 1), ms)
+      window.setTimeout(() => {
+        motionState.revealStage = idx + 1
+        if (idx === 4) {
+          setShowScrollHint(true)
+        }
+        if (idx === 5) {
+          motionState.fireworksMode = 'distant'
+        }
+      }, ms)
     )
     const lineTimers = APP_CONFIG.world.handwrittenLines.map((_, idx) =>
       window.setTimeout(() => setRevealedLines(idx + 1), 950 + idx * 820)
@@ -57,9 +71,26 @@ export function World({
     }
   }, [reducedMotion])
 
-  const textFade = Math.max(0, 1 - Math.max(0, (scrollProgress - 0.28) / 0.24))
+  useEffect(() => {
+    return subscribeProgress((progress) => {
+      const fade = Math.max(0, 1 - Math.max(0, (progress - 0.28) / 0.24))
+      if (textSectionRef.current) {
+        textSectionRef.current.style.opacity = String(fade)
+        textSectionRef.current.style.pointerEvents = fade < 0.1 ? 'none' : 'auto'
+        const shiftY = (1 - fade) * -18
+        textSectionRef.current.style.transform = isMobile
+          ? `translate3d(-50%, ${shiftY}px, 0)`
+          : `translate3d(0, ${shiftY}px, 0)`
+      }
+      if (hintWrapRef.current) {
+        const hintOpacity = Math.max(0, 1 - progress * 2.8)
+        hintWrapRef.current.style.opacity = String(hintOpacity)
+        hintWrapRef.current.style.pointerEvents = progress > 0.35 ? 'none' : 'auto'
+      }
+    })
+  }, [isMobile, subscribeProgress])
+
   const activeStar = APP_CONFIG.world.stars.find((s) => s.id === activeStarId) ?? null
-  const atDockEnd = scrollProgress >= 0.88
 
   const handleStarClick = async (starId: string, index: number) => {
     if (!audioUnlocked) {
@@ -77,19 +108,9 @@ export function World({
         width: '100%',
         height: '100vh',
         overflow: 'hidden',
-        background:
-          'linear-gradient(180deg, #1F294D 0%, #9E5E54 46%, #121728 100%)',
+        backgroundColor: 'transparent',
       }}
     >
-      <Suspense fallback={null}>
-        <WinterCanvas3D
-          mode="world"
-          scrollProgress={scrollProgress}
-          revealStage={revealStage}
-          fireworksMode={revealStage >= 6 ? 'distant' : 'none'}
-        />
-      </Suspense>
-
       <div
         aria-label="Interactive winter stars"
         style={{
@@ -175,7 +196,7 @@ export function World({
             initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -6 }}
-            transition={{ duration: 0.32 }}
+            transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
             style={{
               position: 'absolute',
               left: isMobile ? '50%' : `${Math.min(76, Math.max(48, activeStar.desktopX))}%`,
@@ -207,21 +228,21 @@ export function World({
       </AnimatePresence>
 
       <section
+        ref={textSectionRef}
         aria-label="Opening lines"
         style={{
           position: 'absolute',
           left: isMobile ? '50%' : '5vw',
           top: isMobile ? '22%' : '22%',
-          transform: isMobile ? 'translateX(-50%)' : 'none',
+          transform: isMobile ? 'translate3d(-50%, 0, 0)' : 'translate3d(0, 0, 0)',
           width: isMobile ? '88vw' : 'min(33vw, 440px)',
           zIndex: 9,
-          opacity: textFade,
-          pointerEvents: textFade < 0.1 ? 'none' : 'auto',
           textAlign: isMobile ? 'center' : 'left',
           padding: isMobile ? '10px 14px' : '14px 18px',
           background: isMobile
             ? 'radial-gradient(ellipse at center, rgba(11, 16, 38, 0.52) 0%, transparent 82%)'
             : 'linear-gradient(90deg, rgba(11, 16, 38, 0.48) 0%, rgba(11, 16, 38, 0.18) 78%, transparent 100%)',
+          willChange: 'transform, opacity',
         }}
       >
         {APP_CONFIG.world.handwrittenLines.map((line, idx) => {
@@ -232,7 +253,7 @@ export function World({
               initial={false}
               animate={{
                 opacity: visible ? 1 : 0,
-                clipPath: visible ? 'inset(0 0% 0 0)' : 'inset(0 100% 0 0)',
+                x: reducedMotion ? 0 : visible ? 0 : -18,
               }}
               transition={{
                 duration: reducedMotion ? 0.35 : 0.95,
@@ -259,10 +280,12 @@ export function World({
         })}
       </section>
 
-      {!atDockEnd && revealStage >= 5 && (
+      {!atDockEnd && showScrollHint && (
         <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: Math.max(0, 1 - scrollProgress * 2.8) }}
+          ref={hintWrapRef}
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}
           style={{
             position: 'absolute',
             bottom: isMobile ? 22 : 30,
@@ -273,7 +296,7 @@ export function World({
             flexDirection: 'column',
             alignItems: 'center',
             gap: 8,
-            pointerEvents: scrollProgress > 0.35 ? 'none' : 'auto',
+            willChange: 'opacity',
           }}
         >
           <button
@@ -301,7 +324,7 @@ export function World({
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 8 }}
-            transition={{ duration: 0.5 }}
+            transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
             style={{
               position: 'absolute',
               bottom: isMobile ? 28 : 42,

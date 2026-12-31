@@ -1,6 +1,7 @@
-import { useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
+import { motionState } from '../motion/sceneClock'
 import { getPBRTextures, getSoftParticleTexture } from './textures'
 
 export function Snowfall3D({
@@ -41,6 +42,13 @@ export function Snowfall3D({
     }
     pts.geometry.attributes.position.needsUpdate = true
   })
+
+  useEffect(() => {
+    return () => {
+      ref.current?.geometry.dispose()
+      ;(ref.current?.material as THREE.Material | undefined)?.dispose()
+    }
+  }, [])
 
   return (
     <points ref={ref}>
@@ -149,6 +157,13 @@ export function GoldRain3D({
     pts.geometry.attributes.position.needsUpdate = true
   })
 
+  useEffect(() => {
+    return () => {
+      ref.current?.geometry.dispose()
+      ;(ref.current?.material as THREE.Material | undefined)?.dispose()
+    }
+  }, [])
+
   return (
     <points ref={ref}>
       <bufferGeometry>
@@ -181,38 +196,35 @@ interface FireworkState {
 }
 
 export function Fireworks3D({
-  mode,
   quality,
   reducedMotion,
 }: {
-  mode: 'none' | 'distant' | 'bloom' | 'finale'
   quality: 'high' | 'low'
   reducedMotion: boolean
 }) {
-  const maxRockets = mode === 'distant' ? 2 : mode === 'bloom' ? 3 : 6
-  const sparksPerRocket =
-    (mode === 'distant' ? 38 : 76) * (quality === 'high' ? 1 : 0.6)
-  const total = Math.round(maxRockets * sparksPerRocket)
-  const spr = Math.round(sparksPerRocket)
+  const maxRockets = 6
+  const sparksPerRocket = Math.round(72 * (quality === 'high' ? 1 : 0.58))
+  const total = maxRockets * sparksPerRocket
 
   const ref = useRef<THREE.Points>(null)
   const sprite = useMemo(() => getSoftParticleTexture(), [])
   const timerRef = useRef(0)
   const bloomFiredRef = useRef(false)
+  const lastModeRef = useRef<'none' | 'distant' | 'bloom' | 'finale'>('none')
 
   const { positions, colors, rockets } = useMemo(() => {
     const pos = new Float32Array(total * 3)
     const col = new Float32Array(total * 3)
     const list: FireworkState[] = Array.from({ length: maxRockets }, () => {
-      const dirs = new Float32Array(spr * 3)
-      const speeds = new Float32Array(spr)
-      for (let j = 0; j < spr; j += 1) {
+      const dirs = new Float32Array(sparksPerRocket * 3)
+      const speeds = new Float32Array(sparksPerRocket)
+      for (let j = 0; j < sparksPerRocket; j += 1) {
         const theta = Math.random() * Math.PI * 2
         const phi = Math.acos(2 * Math.random() - 1)
         dirs[j * 3] = Math.sin(phi) * Math.cos(theta)
         dirs[j * 3 + 1] = Math.sin(phi) * Math.sin(theta)
         dirs[j * 3 + 2] = Math.cos(phi)
-        speeds[j] = (mode === 'distant' ? 3.2 : 5.4) * (0.45 + Math.random() * 0.65)
+        speeds[j] = 0.55 + Math.random() * 0.65
       }
       return {
         cx: 0,
@@ -227,9 +239,13 @@ export function Fireworks3D({
       }
     })
     return { positions: pos, colors: col, rockets: list }
-  }, [maxRockets, spr, total, mode])
+  }, [maxRockets, sparksPerRocket, total])
 
-  const spawn = (r: FireworkState, center: boolean) => {
+  const spawn = (
+    r: FireworkState,
+    mode: 'distant' | 'bloom' | 'finale',
+    center: boolean
+  ) => {
     const palette =
       mode === 'finale'
         ? ['#FFE09E', '#F2A65A', '#D98A9C', '#9F8AD9', '#FFF1D4']
@@ -249,32 +265,43 @@ export function Fireworks3D({
 
   useFrame((_, delta) => {
     const pts = ref.current
-    if (!pts || mode === 'none') return
+    if (!pts) return
+    const mode = motionState.fireworksMode
+    if (mode !== lastModeRef.current) {
+      lastModeRef.current = mode
+      if (mode !== 'bloom') {
+        bloomFiredRef.current = false
+      }
+      timerRef.current = 1.5
+    }
+
     const step = Math.min(delta, 0.05)
     timerRef.current += step
 
     if (mode === 'bloom' && !bloomFiredRef.current) {
       bloomFiredRef.current = true
-      rockets.forEach((r, idx) => {
-        spawn(r, true)
+      rockets.slice(0, 3).forEach((r, idx) => {
+        spawn(r, 'bloom', true)
         r.age = idx * 0.08
       })
     } else if (mode === 'distant' || mode === 'finale') {
       const every = mode === 'distant' ? 2.1 : 0.65
+      const poolLimit = mode === 'distant' ? 2 : 6
       if (timerRef.current >= every) {
         timerRef.current = 0
-        const idle = rockets.find((r) => !r.active)
-        if (idle) spawn(idle, false)
+        const idle = rockets.slice(0, poolLimit).find((r) => !r.active)
+        if (idle) spawn(idle, mode, false)
       }
     }
 
+    const speedScale = mode === 'distant' ? 3.2 : 5.4
     const posAttr = pts.geometry.attributes.position.array as Float32Array
     const colAttr = pts.geometry.attributes.color.array as Float32Array
 
     rockets.forEach((rocket, rIdx) => {
-      const base = rIdx * spr
+      const base = rIdx * sparksPerRocket
       if (!rocket.active) {
-        for (let j = 0; j < spr; j += 1) {
+        for (let j = 0; j < sparksPerRocket; j += 1) {
           const p = (base + j) * 3
           posAttr[p] = 999
           posAttr[p + 1] = 999
@@ -296,10 +323,10 @@ export function Fireworks3D({
         : Math.max(0, 1 - Math.pow(progress, 1.5))
       const drag = 1 - progress * 0.42
       const gravity = reducedMotion ? 0 : 1.15 * rocket.age * rocket.age
-      for (let j = 0; j < spr; j += 1) {
+      for (let j = 0; j < sparksPerRocket; j += 1) {
         const p = (base + j) * 3
         const d = j * 3
-        const dist = rocket.speeds[j] * rocket.age * drag
+        const dist = rocket.speeds[j] * speedScale * rocket.age * drag
         posAttr[p] = rocket.cx + rocket.dirs[d] * dist
         posAttr[p + 1] = rocket.cy + rocket.dirs[d + 1] * dist - gravity
         posAttr[p + 2] = rocket.cz + rocket.dirs[d + 2] * dist
@@ -313,7 +340,12 @@ export function Fireworks3D({
     pts.geometry.attributes.color.needsUpdate = true
   })
 
-  if (mode === 'none') return null
+  useEffect(() => {
+    return () => {
+      ref.current?.geometry.dispose()
+      ;(ref.current?.material as THREE.Material | undefined)?.dispose()
+    }
+  }, [])
 
   return (
     <points ref={ref}>
@@ -323,7 +355,7 @@ export function Fireworks3D({
       </bufferGeometry>
       <pointsMaterial
         map={sprite}
-        size={mode === 'distant' ? 0.42 : 0.65}
+        size={0.58}
         vertexColors
         transparent
         opacity={0.95}
@@ -345,9 +377,14 @@ export function FloatingSkyLanterns3D({
   shrinking: boolean
   reducedMotion: boolean
 }) {
-  const groupRef = useRef<THREE.Group>(null)
+  const shellRef = useRef<THREE.InstancedMesh>(null)
+  const flameRef = useRef<THREE.InstancedMesh>(null)
   const paper = useMemo(() => getPBRTextures('paper', 1, 2), [])
   const timeUniform = useRef({ value: 0 })
+  const dummy = useMemo(() => new THREE.Object3D(), [])
+
+  const shellGeo = useMemo(() => new THREE.CylinderGeometry(0.38, 0.26, 0.78, 10, 1, true), [])
+  const flameGeo = useMemo(() => new THREE.SphereGeometry(0.14, 8, 8), [])
 
   const lanternMaterial = useMemo(() => {
     const mat = new THREE.MeshPhysicalMaterial({
@@ -382,6 +419,20 @@ totalEmissiveRadiance += mix(vec3(1.2, 0.5, 0.15), vec3(2.3, 1.75, 0.9), glow) *
     return mat
   }, [paper])
 
+  const flameMat = useMemo(
+    () => new THREE.MeshBasicMaterial({ color: new THREE.Color(2.5, 2.0, 1.2), toneMapped: false }),
+    []
+  )
+
+  useEffect(() => {
+    return () => {
+      shellGeo.dispose()
+      flameGeo.dispose()
+      lanternMaterial.dispose()
+      flameMat.dispose()
+    }
+  }, [flameGeo, flameMat, lanternMaterial, shellGeo])
+
   const lanterns = useMemo(
     () =>
       Array.from({ length: count }, (_, i) => ({
@@ -396,14 +447,14 @@ totalEmissiveRadiance += mix(vec3(1.2, 0.5, 0.15), vec3(2.3, 1.75, 0.9), glow) *
   )
 
   useFrame((state, delta) => {
-    const grp = groupRef.current
-    if (!grp) return
+    const shells = shellRef.current
+    const flames = flameRef.current
+    if (!shells || !flames) return
     const step = Math.min(delta, 0.05)
     timeUniform.current.value += step
     const t = state.clock.elapsedTime
-    grp.children.forEach((child, idx) => {
-      const l = lanterns[idx]
-      if (!l) return
+    for (let i = 0; i < lanterns.length; i += 1) {
+      const l = lanterns[i]
       if (!reducedMotion) {
         l.y += l.speed * (shrinking ? 1.3 : 1) * step
         if (l.y > 28) {
@@ -411,29 +462,35 @@ totalEmissiveRadiance += mix(vec3(1.2, 0.5, 0.15), vec3(2.3, 1.75, 0.9), glow) *
           l.x = (Math.random() - 0.5) * 36
         }
       }
-      child.position.set(
-        l.x + (reducedMotion ? 0 : Math.sin(t * 0.7 + l.phase) * 0.45),
-        l.y,
-        l.z
-      )
+      const x = l.x + (reducedMotion ? 0 : Math.sin(t * 0.7 + l.phase) * 0.45)
       const shrink = shrinking ? Math.max(0.18, 1 - Math.max(0, l.y - 6) * 0.04) : 1
-      child.scale.setScalar(l.scale * shrink)
-    })
+      const s = l.scale * shrink
+      dummy.position.set(x, l.y, l.z)
+      dummy.rotation.set(0, 0, 0)
+      dummy.scale.setScalar(s)
+      dummy.updateMatrix()
+      shells.setMatrixAt(i, dummy.matrix)
+
+      dummy.position.set(x, l.y - 0.28 * s, l.z)
+      dummy.updateMatrix()
+      flames.setMatrixAt(i, dummy.matrix)
+    }
+    shells.instanceMatrix.needsUpdate = true
+    flames.instanceMatrix.needsUpdate = true
   })
 
   return (
-    <group ref={groupRef}>
-      {lanterns.map((l, idx) => (
-        <group key={idx} position={[l.x, l.y, l.z]} scale={l.scale}>
-          <mesh material={lanternMaterial}>
-            <cylinderGeometry args={[0.38, 0.26, 0.78, 10, 1, true]} />
-          </mesh>
-          <mesh position={[0, -0.28, 0]}>
-            <sphereGeometry args={[0.14, 8, 8]} />
-            <meshBasicMaterial color={[2.5, 2.0, 1.2]} toneMapped={false} />
-          </mesh>
-        </group>
-      ))}
+    <group>
+      <instancedMesh
+        ref={shellRef}
+        args={[shellGeo, lanternMaterial, lanterns.length]}
+        frustumCulled={false}
+      />
+      <instancedMesh
+        ref={flameRef}
+        args={[flameGeo, flameMat, lanterns.length]}
+        frustumCulled={false}
+      />
     </group>
   )
 }

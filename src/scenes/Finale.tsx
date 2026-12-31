@@ -1,13 +1,12 @@
-import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
 import { toPng } from 'html-to-image'
 import { jsPDF } from 'jspdf'
 import { APP_CONFIG } from '../config'
 import { audioManager } from '../audio/audioManager'
+import { motionState } from '../motion/sceneClock'
 import { useAppStore } from '../store/useAppStore'
 import { LetterSheet } from '../components/LetterSheet'
-
-const WinterCanvas3D = lazy(() => import('../components/WinterCanvas3D'))
 
 const CAPTION_LINES = [
   'Happy New Year!',
@@ -55,6 +54,7 @@ export function Finale() {
   }, [])
 
   useEffect(() => {
+    motionState.fireworksMode = 'finale'
     audioManager.setSceneMix('finale')
     const yearTimer = window.setTimeout(() => setShowYear(true), reducedMotion ? 100 : 1250)
     const fireworkTimer = window.setInterval(() => {
@@ -302,33 +302,20 @@ export function Finale() {
         minHeight: '100vh',
         position: 'relative',
         overflowX: 'hidden',
-        backgroundColor: 'var(--color-black)',
+        backgroundColor: 'transparent',
       }}
     >
       <div
+        aria-hidden="true"
         style={{
           position: 'fixed',
           inset: 0,
-          zIndex: 1,
+          zIndex: 4,
           pointerEvents: 'none',
+          background:
+            'linear-gradient(180deg, rgba(5, 6, 10, 0.22) 0%, rgba(5, 6, 10, 0.12) 45%, rgba(5, 6, 10, 0.62) 100%)',
         }}
-      >
-        <Suspense fallback={null}>
-          <WinterCanvas3D
-            mode="finale"
-            fireworksMode="finale"
-          />
-        </Suspense>
-        <div
-          aria-hidden="true"
-          style={{
-            position: 'absolute',
-            inset: 0,
-            background:
-              'linear-gradient(180deg, rgba(5, 6, 10, 0.25) 0%, rgba(5, 6, 10, 0.14) 45%, rgba(5, 6, 10, 0.65) 100%)',
-          }}
-        />
-      </div>
+      />
 
       <div
         style={{
@@ -347,10 +334,11 @@ export function Finale() {
           <motion.h1
             initial={{
               opacity: reducedMotion ? 1 : 0,
-              clipPath: reducedMotion ? 'inset(0 0% 0 0)' : 'inset(0 100% 0 0)',
+              y: reducedMotion ? 0 : 18,
+              scale: reducedMotion ? 1 : 0.96,
             }}
-            animate={{ opacity: 1, clipPath: 'inset(0 0% 0 0)' }}
-            transition={{ duration: reducedMotion ? 0.3 : 1.35, ease: [0.22, 1, 0.36, 1] }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            transition={{ duration: reducedMotion ? 0.3 : 1.25, ease: [0.22, 1, 0.36, 1] }}
             style={{
               margin: '0 0 8px',
               fontFamily: 'var(--font-hand-dancing)',
