@@ -1,0 +1,25 @@
+:root {
+  --color-midnight: #0b1026;
+  --color-black: #05060a;
+  --color-gold: #e8c98a;
+  --color-amber: #f2a65a;
+  --color-cream: #f5e9d3;
+  --color-brown: #6b4a35;
+  --color-wax: #9e3b32;
+
+  --color-gold-soft: rgba(232, 201, 138, 0.24);
+  --color-gold-hairline: rgba(232, 201, 138, 0.38);
+  --color-amber-glow: rgba(242, 166, 90, 0.28);
+  --color-cream-muted: rgba(245, 233, 211, 0.78);
+  --color-scrim: rgba(5, 6, 10, 0.72);
+
+  --font-display: 'Cormorant Garamond', Georgia, serif;
+  --font-hand-caveat: 'Caveat', cursive;
+  --font-hand-dancing: 'Dancing Script', cursive;
+  --font-ui: 'Cormorant Garamond', Georgia, serif;
+  --font-system: system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+
+  --ease-cinematic: cubic-bezier(0.22, 1, 0.36, 1);
+  --radius-sm: 4px;
+  --radius-md: 8px;
+}
