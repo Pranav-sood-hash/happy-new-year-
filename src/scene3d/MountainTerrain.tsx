@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { getPBRTextures } from './textures'
 
@@ -57,12 +57,27 @@ export const sampleTerrainHeight = (x: number, z: number): number => {
   return base * foregroundApproach
 }
 
-export function MountainTerrain({ quality }: { quality: 'high' | 'low' }) {
+export function MountainTerrain({
+  quality,
+  timeOfDay,
+}: {
+  quality: 'high' | 'low'
+  timeOfDay: number
+}) {
   const segments = quality === 'high' ? 148 : 88
   const anisotropy = quality === 'high' ? 8 : 2
 
   const rock = useMemo(() => getPBRTextures('rock', 12, anisotropy), [anisotropy])
   const snow = useMemo(() => getPBRTextures('snow', 14, anisotropy), [anisotropy])
+  const moodUniform = useRef({ value: timeOfDay })
+  const sunUniform = useRef({ value: new THREE.Vector3(-24, 13, -42) })
+
+  useEffect(() => {
+    moodUniform.current.value = timeOfDay
+    const elevation = Math.max(3.5, 13 - timeOfDay * 9)
+    const azimuth = -24 + timeOfDay * 16
+    sunUniform.current.value.set(azimuth, elevation, -42)
+  }, [timeOfDay])
 
   const geometry = useMemo(() => {
     const geom = new THREE.PlaneGeometry(176, 148, segments, segments)
@@ -91,11 +106,16 @@ export function MountainTerrain({ quality }: { quality: 'high' | 'low' }) {
       metalness: 0.04,
     })
 
-    mat.customProgramCacheKey = () => 'layered-snow-rock-v1'
+    const uMood = moodUniform.current
+    const uSunDir = sunUniform.current
+
+    mat.customProgramCacheKey = () => 'layered-snow-rock-sss-v2'
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uSnowMap = { value: snow.map }
       shader.uniforms.uSnowNormal = { value: snow.normalMap }
       shader.uniforms.uSnowRough = { value: snow.roughnessMap }
+      shader.uniforms.uMood = uMood
+      shader.uniforms.uSunDir = uSunDir
 
       shader.vertexShader = shader.vertexShader
         .replace(
@@ -117,6 +137,8 @@ vTerrainWorldNorm = normalize(mat3(modelMatrix) * objectNormal);`
           `#include <common>
 uniform sampler2D uSnowMap;
 uniform sampler2D uSnowRough;
+uniform float uMood;
+uniform vec3 uSunDir;
 varying vec3 vTerrainWorldPos;
 varying vec3 vTerrainWorldNorm;`
         )
@@ -128,7 +150,11 @@ float heightSnow = smoothstep(-0.15, 2.3, vTerrainWorldPos.y);
 float edgeBreak = sin(vTerrainWorldPos.x * 0.48) * cos(vTerrainWorldPos.z * 0.44) * 0.09;
 float snowMask = clamp(slopeSnow * heightSnow + edgeBreak * heightSnow, 0.0, 1.0);
 vec4 snowTexel = texture2D(uSnowMap, vMapUv * 1.45);
-diffuseColor.rgb = mix(diffuseColor.rgb, snowTexel.rgb, snowMask);`
+vec3 snowViewDir = normalize(cameraPosition - vTerrainWorldPos);
+float scatterWrap = pow(clamp(dot(snowViewDir, -normalize(uSunDir)) * 0.5 + 0.5, 0.0, 1.0), 3.0);
+vec3 sssTint = mix(vec3(1.0, 0.72, 0.48), vec3(0.42, 0.62, 0.94), clamp(uMood * 1.4, 0.0, 1.0));
+vec3 snowSubsurface = sssTint * scatterWrap * 0.24 + vec3(0.12, 0.19, 0.34) * (1.0 - vTerrainWorldNorm.y) * 0.14;
+diffuseColor.rgb = mix(diffuseColor.rgb, snowTexel.rgb + snowSubsurface, snowMask);`
         )
         .replace(
           '#include <roughnessmap_fragment>',

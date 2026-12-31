@@ -1,9 +1,14 @@
-import { Bloom, DepthOfField, EffectComposer, Vignette } from '@react-three/postprocessing'
+import { useEffect, useMemo } from 'react'
+import { Bloom, DepthOfField, EffectComposer, ToneMapping } from '@react-three/postprocessing'
+import { ToneMappingMode } from 'postprocessing'
+import { ColorGradeEffectImpl } from './ColorGradeEffect'
 
 interface PostEffectsProps {
   quality: 'high' | 'low'
   reducedMotion: boolean
+  timeOfDay: number
   bloomIntensity?: number
+  enableDof?: boolean
   focusDistance?: number
   focalLength?: number
   bokehScale?: number
@@ -12,39 +17,67 @@ interface PostEffectsProps {
 export function PostEffects({
   quality,
   reducedMotion,
-  bloomIntensity = 0.42,
-  focusDistance = 0.035,
-  focalLength = 0.045,
-  bokehScale = 1.6,
+  timeOfDay,
+  bloomIntensity = 0.38,
+  enableDof = false,
+  focusDistance = 0.018,
+  focalLength = 0.028,
+  bokehScale = 1.15,
 }: PostEffectsProps) {
-  if (quality === 'low') {
+  const colorGradeEffect = useMemo(
+    () =>
+      new ColorGradeEffectImpl({
+        mood: timeOfDay,
+        grainStrength: reducedMotion ? 0 : 0.016,
+        vignetteDarkness: 0.28,
+      }),
+    []
+  )
+
+  useEffect(() => {
+    colorGradeEffect.setParams(
+      timeOfDay,
+      reducedMotion ? 0 : quality === 'high' ? 0.016 : 0.011,
+      0.28
+    )
+  }, [colorGradeEffect, quality, reducedMotion, timeOfDay])
+
+  useEffect(() => {
+    return () => {
+      colorGradeEffect.dispose()
+    }
+  }, [colorGradeEffect])
+
+  if (quality === 'high' && enableDof && !reducedMotion) {
     return (
       <EffectComposer multisampling={0}>
+        <DepthOfField
+          focusDistance={focusDistance}
+          focalLength={focalLength}
+          bokehScale={bokehScale}
+        />
         <Bloom
           mipmapBlur
-          luminanceThreshold={0.95}
-          luminanceSmoothing={0.25}
-          intensity={reducedMotion ? bloomIntensity * 0.6 : bloomIntensity * 0.78}
+          luminanceThreshold={0.94}
+          luminanceSmoothing={0.28}
+          intensity={bloomIntensity}
         />
-        <Vignette eskil={false} offset={0.28} darkness={0.44} />
+        <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
+        <primitive object={colorGradeEffect} />
       </EffectComposer>
     )
   }
 
   return (
     <EffectComposer multisampling={0}>
-      <DepthOfField
-        focusDistance={focusDistance}
-        focalLength={focalLength}
-        bokehScale={reducedMotion ? 0.6 : bokehScale}
-      />
       <Bloom
         mipmapBlur
-        luminanceThreshold={0.92}
-        luminanceSmoothing={0.28}
-        intensity={reducedMotion ? bloomIntensity * 0.65 : bloomIntensity}
+        luminanceThreshold={0.95}
+        luminanceSmoothing={0.26}
+        intensity={reducedMotion ? bloomIntensity * 0.65 : bloomIntensity * 0.88}
       />
-      <Vignette eskil={false} offset={0.26} darkness={0.48} />
+      <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
+      <primitive object={colorGradeEffect} />
     </EffectComposer>
   )
 }

@@ -204,7 +204,9 @@ function SceneContents(props: PhotorealSceneProps) {
 
       {showLandscape && (
         <group>
-          {revealStage >= 1 && <MountainTerrain quality={quality} />}
+          {revealStage >= 1 && (
+            <MountainTerrain quality={quality} timeOfDay={timeOfDay} />
+          )}
           {revealStage >= 3 && (
             <InstancedForest quality={quality} pineSpread={pineSpread} />
           )}
@@ -246,6 +248,7 @@ function SceneContents(props: PhotorealSceneProps) {
           swell={props.lanternSwell ?? 0}
           rise={props.lanternRise ?? 0}
           midnight={props.lanternMidnight ?? 0}
+          reducedMotion={reducedMotion}
         />
       )}
 
@@ -275,10 +278,12 @@ function SceneContents(props: PhotorealSceneProps) {
       <PostEffects
         quality={quality}
         reducedMotion={reducedMotion}
-        bloomIntensity={props.mode === 'finale' ? 0.52 : 0.36}
-        focusDistance={props.mode === 'envelope' ? 0.018 : 0.04}
-        focalLength={props.mode === 'envelope' ? 0.028 : 0.045}
-        bokehScale={props.mode === 'envelope' ? 2.1 : 1.3}
+        timeOfDay={timeOfDay}
+        bloomIntensity={props.mode === 'finale' ? 0.5 : 0.36}
+        enableDof={props.mode === 'envelope'}
+        focusDistance={0.018}
+        focalLength={0.028}
+        bokehScale={1.25}
       />
     </>
   )

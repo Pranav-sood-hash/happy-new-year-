@@ -347,6 +347,40 @@ export function FloatingSkyLanterns3D({
 }) {
   const groupRef = useRef<THREE.Group>(null)
   const paper = useMemo(() => getPBRTextures('paper', 1, 2), [])
+  const timeUniform = useRef({ value: 0 })
+
+  const lanternMaterial = useMemo(() => {
+    const mat = new THREE.MeshPhysicalMaterial({
+      map: paper.map,
+      color: '#F2A65A',
+      roughness: 0.8,
+      transmission: 0.25,
+      thickness: 0.1,
+      side: THREE.DoubleSide,
+    })
+    const uTime = timeUniform.current
+    mat.customProgramCacheKey = () => 'small-lantern-sss-v1'
+    mat.onBeforeCompile = (shader) => {
+      shader.uniforms.uLanternTime = uTime
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vSmallLanternPos;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSmallLanternPos = position;')
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <common>',
+          '#include <common>\nuniform float uLanternTime;\nvarying vec3 vSmallLanternPos;'
+        )
+        .replace(
+          '#include <emissivemap_fragment>',
+          `#include <emissivemap_fragment>
+float fd = length(vSmallLanternPos - vec3(0.0, -0.26, 0.0));
+float flk = 0.88 + 0.12 * sin(uLanternTime * 5.8 + vSmallLanternPos.x * 4.0);
+float glow = exp(-fd * 3.4) * flk;
+totalEmissiveRadiance += mix(vec3(1.2, 0.5, 0.15), vec3(2.3, 1.75, 0.9), glow) * glow * 1.4;`
+        )
+    }
+    return mat
+  }, [paper])
 
   const lanterns = useMemo(
     () =>
@@ -365,6 +399,7 @@ export function FloatingSkyLanterns3D({
     const grp = groupRef.current
     if (!grp) return
     const step = Math.min(delta, 0.05)
+    timeUniform.current.value += step
     const t = state.clock.elapsedTime
     grp.children.forEach((child, idx) => {
       const l = lanterns[idx]
@@ -390,23 +425,12 @@ export function FloatingSkyLanterns3D({
     <group ref={groupRef}>
       {lanterns.map((l, idx) => (
         <group key={idx} position={[l.x, l.y, l.z]} scale={l.scale}>
-          <mesh>
+          <mesh material={lanternMaterial}>
             <cylinderGeometry args={[0.38, 0.26, 0.78, 10, 1, true]} />
-            <meshPhysicalMaterial
-              map={paper.map}
-              color="#F2A65A"
-              emissive="#F28A38"
-              emissiveIntensity={1.65}
-              roughness={0.82}
-              transmission={0.28}
-              thickness={0.08}
-              side={THREE.DoubleSide}
-              toneMapped={false}
-            />
           </mesh>
           <mesh position={[0, -0.28, 0]}>
             <sphereGeometry args={[0.14, 8, 8]} />
-            <meshBasicMaterial color="#FFF3D2" toneMapped={false} />
+            <meshBasicMaterial color={[2.5, 2.0, 1.2]} toneMapped={false} />
           </mesh>
         </group>
       ))}

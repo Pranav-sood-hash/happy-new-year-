@@ -237,18 +237,28 @@ export function CabinAndDock({
               </mesh>
               <mesh position={[-1.1, 2.98, 0]} rotation={[0, 0, 0.58]} receiveShadow>
                 <boxGeometry args={[2.72, 0.14, 3.78]} />
-                <meshStandardMaterial
+                <meshPhysicalMaterial
                   map={snow.map}
                   normalMap={snow.normalMap}
-                  roughness={0.74}
+                  roughness={0.72}
+                  sheen={0.48}
+                  sheenRoughness={0.52}
+                  sheenColor="#DCE7FF"
+                  transmission={0.08}
+                  thickness={0.16}
                 />
               </mesh>
               <mesh position={[1.1, 2.98, 0]} rotation={[0, 0, -0.58]} receiveShadow>
                 <boxGeometry args={[2.72, 0.14, 3.78]} />
-                <meshStandardMaterial
+                <meshPhysicalMaterial
                   map={snow.map}
                   normalMap={snow.normalMap}
-                  roughness={0.74}
+                  roughness={0.72}
+                  sheen={0.48}
+                  sheenRoughness={0.52}
+                  sheenColor="#DCE7FF"
+                  transmission={0.08}
+                  thickness={0.16}
                 />
               </mesh>
               <mesh position={[1.2, 3.3, -0.6]} castShadow>

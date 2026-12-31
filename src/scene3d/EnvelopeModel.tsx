@@ -56,7 +56,7 @@ export function Envelope3DModel({
       )
       rootRef.current.rotation.x = THREE.MathUtils.lerp(
         rootRef.current.rotation.x,
-        (openingStep > 0 ? -0.14 : tiltX * 0.25),
+        openingStep > 0 ? -0.14 : tiltX * 0.25,
         step * 6
       )
       rootRef.current.rotation.y = THREE.MathUtils.lerp(
@@ -126,18 +126,26 @@ export function Envelope3DModel({
 
   return (
     <group position={[0, 1.4, 5.2]}>
-      <pointLight position={[0, 0.2, 2.6]} color="#FFE2AF" intensity={2.2} distance={8} />
-      <pointLight position={[-1.4, 1.2, 2.4]} color="#F2A65A" intensity={1.1} distance={9} />
+      <pointLight position={[0, 0.2, 2.6]} color="#FFE2AF" intensity={2.1} distance={8} />
+      <pointLight position={[0, 0.3, -1.5]} color="#F2A65A" intensity={3.2} distance={8} />
 
       <group ref={rootRef}>
         <mesh castShadow receiveShadow>
           <boxGeometry args={[3.72, 2.42, 0.06]} />
-          <meshStandardMaterial
+          <meshPhysicalMaterial
             map={paper.map}
             normalMap={paper.normalMap}
             roughnessMap={paper.roughnessMap}
             color="#F5E9D3"
-            roughness={0.86}
+            roughness={0.84}
+            transmission={0.18}
+            thickness={0.07}
+            attenuationColor="#F2BA78"
+            attenuationDistance={0.34}
+            sheen={0.55}
+            sheenColor="#FFE9C2"
+            emissive="#8F5624"
+            emissiveIntensity={0.08}
           />
         </mesh>
 
@@ -153,22 +161,34 @@ export function Envelope3DModel({
 
         <mesh ref={cardRef} position={[0, 0, 0.01]} castShadow>
           <boxGeometry args={[3.38, 2.1, 0.025]} />
-          <meshStandardMaterial
+          <meshPhysicalMaterial
             map={paper.map}
             normalMap={paper.normalMap}
             color="#FAF2E1"
-            roughness={0.82}
+            roughness={0.8}
+            transmission={0.16}
+            thickness={0.06}
+            attenuationColor="#F2C88C"
+            attenuationDistance={0.36}
+            sheen={0.45}
+            sheenColor="#FFF4DC"
           />
         </mesh>
 
         <group ref={flapRef} position={[0, 1.2, 0.042]}>
           <mesh geometry={flapGeometry} castShadow>
-            <meshStandardMaterial
+            <meshPhysicalMaterial
               map={paper.map}
               normalMap={paper.normalMap}
               roughnessMap={paper.roughnessMap}
               color="#EFE2C6"
-              roughness={0.85}
+              roughness={0.84}
+              transmission={0.2}
+              thickness={0.07}
+              attenuationColor="#F2BA78"
+              attenuationDistance={0.32}
+              sheen={0.52}
+              sheenColor="#FFE8BC"
             />
           </mesh>
         </group>
@@ -180,7 +200,12 @@ export function Envelope3DModel({
               color="#9E3B32"
               roughness={0.18}
               clearcoat={1}
-              clearcoatRoughness={0.12}
+              clearcoatRoughness={0.11}
+              transmission={0.22}
+              thickness={0.18}
+              attenuationColor="#E04B35"
+              attenuationDistance={0.24}
+              ior={1.52}
             />
           </mesh>
           <mesh ref={rightSealRef} rotation={[Math.PI / 2, 0, Math.PI]} castShadow>
@@ -189,7 +214,12 @@ export function Envelope3DModel({
               color="#8B3028"
               roughness={0.18}
               clearcoat={1}
-              clearcoatRoughness={0.12}
+              clearcoatRoughness={0.11}
+              transmission={0.22}
+              thickness={0.18}
+              attenuationColor="#E04B35"
+              attenuationDistance={0.24}
+              ior={1.52}
             />
           </mesh>
         </group>
@@ -203,7 +233,16 @@ export function Envelope3DModel({
                 position={[Math.cos(ang) * 0.11, Math.sin(ang) * 0.11, 0]}
               >
                 <sphereGeometry args={[0.075, 10, 10]} />
-                <meshStandardMaterial color="#FAF6EE" roughness={0.62} />
+                <meshPhysicalMaterial
+                  color="#FAF6EE"
+                  roughness={0.48}
+                  transmission={0.42}
+                  thickness={0.08}
+                  attenuationColor="#FFE6BE"
+                  attenuationDistance={0.26}
+                  sheen={0.6}
+                  sheenColor="#FFFFFF"
+                />
               </mesh>
             )
           })}
@@ -217,7 +256,7 @@ export function Envelope3DModel({
       {openingStep < 2 && (
         <mesh ref={trailRef} position={[2.1, 0.15, 0.1]}>
           <sphereGeometry args={[0.055, 10, 10]} />
-          <meshBasicMaterial color="#FFE3A3" toneMapped={false} />
+          <meshBasicMaterial color={[2.3, 1.85, 1.05]} toneMapped={false} />
         </mesh>
       )}
 
@@ -255,16 +294,88 @@ export function HeroSkyLantern3D({
   swell,
   rise,
   midnight,
+  reducedMotion,
 }: {
   fold: number
   swell: number
   rise: number
   midnight: number
+  reducedMotion: boolean
 }) {
   const paper = useMemo(() => getPBRTextures('paper', 1, 4), [])
+  const timeUniform = useRef({ value: 0 })
+  const opacityUniform = useRef({ value: 1 })
+
+  const opacity = Math.max(0, 1 - Math.max(0, (midnight - 0.75) / 0.25))
+  opacityUniform.current.value = swell * opacity
+
+  const lanternMaterial = useMemo(() => {
+    const mat = new THREE.MeshPhysicalMaterial({
+      map: paper.map,
+      normalMap: paper.normalMap,
+      roughnessMap: paper.roughnessMap,
+      color: '#F4B673',
+      roughness: 0.78,
+      transmission: 0.28,
+      thickness: 0.14,
+      attenuationColor: '#F29A49',
+      attenuationDistance: 0.25,
+      transparent: true,
+      side: THREE.DoubleSide,
+    })
+
+    const uTime = timeUniform.current
+    const uOpacity = opacityUniform.current
+
+    mat.customProgramCacheKey = () => 'sky-lantern-sss-v1'
+    mat.onBeforeCompile = (shader) => {
+      shader.uniforms.uLanternTime = uTime
+      shader.uniforms.uLanternOpacity = uOpacity
+
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+varying vec3 vLanternLocalPos;`
+        )
+        .replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+vLanternLocalPos = position;`
+        )
+
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+uniform float uLanternTime;
+uniform float uLanternOpacity;
+varying vec3 vLanternLocalPos;`
+        )
+        .replace(
+          '#include <emissivemap_fragment>',
+          `#include <emissivemap_fragment>
+float flameDist = length(vLanternLocalPos - vec3(0.0, -0.45, 0.0));
+float flicker = 0.9 + 0.1 * sin(uLanternTime * 6.5 + vLanternLocalPos.x * 3.0);
+float fiberThickness = clamp(diffuseColor.r * 0.75 + 0.25, 0.3, 1.0);
+float ribShadow = smoothstep(0.02, 0.18, abs(sin(atan(vLanternLocalPos.z, vLanternLocalPos.x) * 4.0)));
+float sssCore = exp(-flameDist * 2.15) * flicker * (1.25 - fiberThickness * 0.38) * mix(0.62, 1.0, ribShadow);
+vec3 sssGlow = mix(vec3(1.15, 0.44, 0.12), vec3(2.5, 1.85, 0.95), clamp(sssCore, 0.0, 1.0));
+totalEmissiveRadiance += sssGlow * sssCore * 1.45 * uLanternOpacity;
+diffuseColor.a = uLanternOpacity;`
+        )
+    }
+
+    return mat
+  }, [paper])
+
+  useFrame((_, delta) => {
+    if (reducedMotion) return
+    timeUniform.current.value += Math.min(delta, 0.05)
+  })
+
   const yPos = 1.6 + rise * 14 + midnight * 10
   const scale = Math.max(0.14, 1 - midnight * 0.85)
-  const opacity = Math.max(0, 1 - Math.max(0, (midnight - 0.75) / 0.25))
 
   return (
     <group position={[0, yPos, 2.2 - rise * 4]} scale={scale}>
@@ -275,11 +386,13 @@ export function HeroSkyLantern3D({
         >
           <mesh castShadow>
             <boxGeometry args={[1.4, 1.8, 0.04]} />
-            <meshStandardMaterial
+            <meshPhysicalMaterial
               map={paper.map}
               normalMap={paper.normalMap}
               color="#F5E9D3"
               roughness={0.82}
+              transmission={0.18}
+              thickness={0.07}
               transparent
               opacity={1 - swell}
             />
@@ -289,30 +402,16 @@ export function HeroSkyLantern3D({
 
       {swell > 0.15 && opacity > 0.02 && (
         <group>
-          <mesh>
-            <cylinderGeometry args={[0.66, 0.44, 1.48, 16, 1, true]} />
-            <meshPhysicalMaterial
-              map={paper.map}
-              normalMap={paper.normalMap}
-              color="#F4B26B"
-              emissive="#F28A38"
-              emissiveIntensity={1.8 * opacity}
-              roughness={0.78}
-              transmission={0.34}
-              thickness={0.12}
-              transparent
-              opacity={swell * opacity}
-              side={THREE.DoubleSide}
-              toneMapped={false}
-            />
+          <mesh material={lanternMaterial}>
+            <cylinderGeometry args={[0.66, 0.44, 1.48, 20, 1, true]} />
           </mesh>
           <mesh position={[0, 0.74, 0]} rotation={[Math.PI / 2, 0, 0]}>
-            <circleGeometry args={[0.66, 16]} />
+            <circleGeometry args={[0.66, 20]} />
             <meshStandardMaterial
-              color="#D98B48"
-              emissive="#D96B27"
-              emissiveIntensity={0.8 * opacity}
-              roughness={0.84}
+              color="#C87538"
+              emissive="#A64E1C"
+              emissiveIntensity={0.65 * opacity}
+              roughness={0.86}
               side={THREE.DoubleSide}
             />
           </mesh>
@@ -322,7 +421,7 @@ export function HeroSkyLantern3D({
           </mesh>
           <mesh position={[0, -0.58, 0]}>
             <sphereGeometry args={[0.16, 12, 12]} />
-            <meshBasicMaterial color="#FFF5DB" toneMapped={false} />
+            <meshBasicMaterial color={[2.8, 2.2, 1.35]} toneMapped={false} />
           </mesh>
           <pointLight
             position={[0, -0.45, 0]}

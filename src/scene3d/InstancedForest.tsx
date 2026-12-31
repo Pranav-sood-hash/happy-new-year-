@@ -199,7 +199,15 @@ export function InstancedForest({
             castShadow
             receiveShadow
           >
-            <meshStandardMaterial color="#EAEFF7" roughness={0.76} />
+            <meshPhysicalMaterial
+              color="#EAEFF7"
+              roughness={0.72}
+              sheen={0.48}
+              sheenRoughness={0.55}
+              sheenColor="#D4E3FF"
+              transmission={0.08}
+              thickness={0.14}
+            />
           </instancedMesh>
         </>
       )}
