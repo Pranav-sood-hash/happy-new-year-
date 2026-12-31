@@ -186,7 +186,6 @@ export function Countdown() {
       <Suspense fallback={null}>
         <WinterCanvas3D
           mode="countdown"
-          starBoost={0.9}
           fireworksMode={step === 0 ? 'bloom' : 'none'}
         />
       </Suspense>

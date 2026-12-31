@@ -34,11 +34,21 @@ const getInitialReducedMotion = (): boolean => {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches
 }
 
+const getInitialQuality = (): 'high' | 'low' => {
+  if (typeof window === 'undefined') return 'high'
+  const mobile = window.innerWidth < 768
+  const cores = navigator.hardwareConcurrency || 4
+  const mem = (navigator as unknown as { deviceMemory?: number }).deviceMemory || 8
+  if (mobile || cores <= 4 || mem <= 4) return 'low'
+  return 'high'
+}
+
 interface AppState {
   scene: SceneId
   audioUnlocked: boolean
   muted: boolean
   volume: number
+  quality: 'high' | 'low'
   reducedMotion: boolean
   tabHidden: boolean
   draft: LetterDraft
@@ -48,6 +58,7 @@ interface AppState {
   unlockAudio: () => Promise<void>
   toggleMute: () => void
   setVolume: (volume: number) => void
+  setQuality: (quality: 'high' | 'low') => void
   setReducedMotion: (reduced: boolean) => void
   setTabHidden: (hidden: boolean) => void
   hydrateDraft: (draft: LetterDraft) => void
@@ -86,6 +97,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   audioUnlocked: false,
   muted: false,
   volume: 0.72,
+  quality: getInitialQuality(),
   reducedMotion: getInitialReducedMotion(),
   tabHidden: typeof document !== 'undefined' ? document.hidden : false,
   draft: createDefaultDraft(),
@@ -125,6 +137,8 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
     set({ volume: clamped })
   },
+
+  setQuality: (quality) => set({ quality }),
 
   setReducedMotion: (reducedMotion) => set({ reducedMotion }),
 

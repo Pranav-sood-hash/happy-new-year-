@@ -5,7 +5,6 @@ import { jsPDF } from 'jspdf'
 import { APP_CONFIG } from '../config'
 import { audioManager } from '../audio/audioManager'
 import { useAppStore } from '../store/useAppStore'
-import { WinterLandscapeSvg } from '../components/WinterLandscapeSvg'
 import { LetterSheet } from '../components/LetterSheet'
 
 const WinterCanvas3D = lazy(() => import('../components/WinterCanvas3D'))
@@ -314,30 +313,10 @@ export function Finale() {
           pointerEvents: 'none',
         }}
       >
-        <WinterLandscapeSvg
-          isMobile={isMobile}
-          state={{
-            mountains: 1,
-            snowPeaks: 1,
-            pines: 1,
-            lake: 1,
-            cabin: 1,
-            dock: 1,
-            lanternsLit: 1,
-            pineSpread: 1,
-            zoom: isMobile ? 1.06 : 1.08,
-            showCouple: true,
-            showVillageLights: true,
-          }}
-        />
         <Suspense fallback={null}>
           <WinterCanvas3D
             mode="finale"
             fireworksMode="finale"
-            goldRain
-            waterReflectionIntensity={1}
-            starBoost={0.78}
-            waterTopOffset={isMobile ? -2.4 : -1.9}
           />
         </Suspense>
         <div
@@ -346,7 +325,7 @@ export function Finale() {
             position: 'absolute',
             inset: 0,
             background:
-              'linear-gradient(180deg, rgba(5, 6, 10, 0.36) 0%, rgba(5, 6, 10, 0.25) 45%, rgba(5, 6, 10, 0.72) 100%)',
+              'linear-gradient(180deg, rgba(5, 6, 10, 0.25) 0%, rgba(5, 6, 10, 0.14) 45%, rgba(5, 6, 10, 0.65) 100%)',
           }}
         />
       </div>

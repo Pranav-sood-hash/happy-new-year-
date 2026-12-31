@@ -7,7 +7,13 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks: {
-          'three-vendor': ['three', '@react-three/fiber'],
+          'three-vendor': [
+            'three',
+            '@react-three/fiber',
+            '@react-three/drei',
+            '@react-three/postprocessing',
+            'postprocessing',
+          ],
           'motion-vendor': ['framer-motion', 'gsap'],
           'export-vendor': ['html-to-image', 'jspdf'],
         },

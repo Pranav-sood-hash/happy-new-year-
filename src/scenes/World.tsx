@@ -3,7 +3,6 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { APP_CONFIG } from '../config'
 import { audioManager } from '../audio/audioManager'
 import { useAppStore } from '../store/useAppStore'
-import { WinterLandscapeSvg, type LandscapeRevealState } from '../components/WinterLandscapeSvg'
 
 const WinterCanvas3D = lazy(() => import('../components/WinterCanvas3D'))
 
@@ -58,28 +57,7 @@ export function World({
     }
   }, [reducedMotion])
 
-  const pineSpread = Math.min(1, Math.max(0, scrollProgress / 0.3))
-  const zoomPhase = Math.min(1, Math.max(0, (scrollProgress - 0.3) / 0.3))
-  const dockPhase = Math.min(1, Math.max(0, (scrollProgress - 0.6) / 0.4))
-
-  const zoom = reducedMotion
-    ? 1
-    : 1 + zoomPhase * 0.24 + dockPhase * 0.08
-
   const textFade = Math.max(0, 1 - Math.max(0, (scrollProgress - 0.28) / 0.24))
-
-  const landscapeState: LandscapeRevealState = {
-    mountains: revealStage >= 1 ? 1 : 0,
-    snowPeaks: revealStage >= 2 ? 1 : 0,
-    pines: revealStage >= 3 ? 1 : 0,
-    lake: revealStage >= 4 ? 1 : 0,
-    cabin: revealStage >= 5 ? 1 : 0,
-    dock: dockPhase,
-    lanternsLit: dockPhase,
-    pineSpread,
-    zoom,
-  }
-
   const activeStar = APP_CONFIG.world.stars.find((s) => s.id === activeStarId) ?? null
   const atDockEnd = scrollProgress >= 0.88
 
@@ -99,19 +77,16 @@ export function World({
         width: '100%',
         height: '100vh',
         overflow: 'hidden',
-        backgroundColor: 'var(--color-black)',
+        background:
+          'linear-gradient(180deg, #1F294D 0%, #9E5E54 46%, #121728 100%)',
       }}
     >
-      <WinterLandscapeSvg state={landscapeState} isMobile={isMobile} />
-
       <Suspense fallback={null}>
         <WinterCanvas3D
           mode="world"
-          snowIntensity={revealStage >= 2 ? 1 : 0.45}
-          waterReflectionIntensity={revealStage >= 4 ? 0.85 : 0}
+          scrollProgress={scrollProgress}
+          revealStage={revealStage}
           fireworksMode={revealStage >= 6 ? 'distant' : 'none'}
-          starBoost={0.38}
-          waterTopOffset={isMobile ? -2.4 : -1.9}
         />
       </Suspense>
 
@@ -158,7 +133,7 @@ export function World({
                     ? undefined
                     : {
                         scale: isActive ? [1.2, 1.35, 1.2] : [0.9, 1.18, 0.9],
-                        opacity: isActive ? 1 : [0.65, 1, 0.65],
+                        opacity: isActive ? 1 : [0.7, 1, 0.7],
                       }
                 }
                 transition={{
@@ -173,10 +148,10 @@ export function World({
                   height: 24,
                   borderRadius: '50%',
                   boxShadow: isActive
-                    ? '0 0 18px rgba(242, 166, 90, 0.85)'
+                    ? '0 0 18px rgba(242, 166, 90, 0.9)'
                     : isVisited
-                    ? '0 0 10px rgba(232, 201, 138, 0.55)'
-                    : '0 0 8px rgba(245, 233, 211, 0.4)',
+                    ? '0 0 10px rgba(232, 201, 138, 0.65)'
+                    : '0 0 8px rgba(245, 233, 211, 0.5)',
                 }}
               >
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
@@ -209,7 +184,7 @@ export function World({
               zIndex: 14,
               width: isMobile ? 'min(86vw, 320px)' : '290px',
               padding: '12px 16px',
-              backgroundColor: 'rgba(5, 6, 10, 0.9)',
+              backgroundColor: 'rgba(5, 6, 10, 0.88)',
               border: '1px solid var(--color-gold-hairline)',
               borderRadius: 'var(--radius-sm)',
               textAlign: 'center',
@@ -235,18 +210,18 @@ export function World({
         aria-label="Opening lines"
         style={{
           position: 'absolute',
-          left: isMobile ? '50%' : '6vw',
-          top: isMobile ? '24%' : '23%',
+          left: isMobile ? '50%' : '5vw',
+          top: isMobile ? '22%' : '22%',
           transform: isMobile ? 'translateX(-50%)' : 'none',
           width: isMobile ? '88vw' : 'min(33vw, 440px)',
           zIndex: 9,
           opacity: textFade,
           pointerEvents: textFade < 0.1 ? 'none' : 'auto',
           textAlign: isMobile ? 'center' : 'left',
-          padding: isMobile ? '8px 12px' : '12px 16px',
+          padding: isMobile ? '10px 14px' : '14px 18px',
           background: isMobile
-            ? 'radial-gradient(ellipse at center, rgba(5, 6, 10, 0.65) 0%, transparent 80%)'
-            : 'linear-gradient(90deg, rgba(5, 6, 10, 0.56) 0%, rgba(5, 6, 10, 0.24) 75%, transparent 100%)',
+            ? 'radial-gradient(ellipse at center, rgba(11, 16, 38, 0.52) 0%, transparent 82%)'
+            : 'linear-gradient(90deg, rgba(11, 16, 38, 0.48) 0%, rgba(11, 16, 38, 0.18) 78%, transparent 100%)',
         }}
       >
         {APP_CONFIG.world.handwrittenLines.map((line, idx) => {
@@ -273,9 +248,9 @@ export function World({
                 lineHeight: 1.24,
                 color:
                   idx === APP_CONFIG.world.handwrittenLines.length - 1
-                    ? 'var(--color-gold)'
-                    : 'var(--color-cream)',
-                textShadow: '0 2px 14px rgba(5, 6, 10, 0.9)',
+                    ? '#FFE5B4'
+                    : '#FAF3E6',
+                textShadow: '0 2px 16px rgba(5, 6, 10, 0.85)',
               }}
             >
               {line}

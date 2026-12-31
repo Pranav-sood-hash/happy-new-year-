@@ -3,9 +3,11 @@ import { useAppStore } from '../store/useAppStore'
 export function AudioControls() {
   const muted = useAppStore((s) => s.muted)
   const volume = useAppStore((s) => s.volume)
+  const quality = useAppStore((s) => s.quality)
   const audioUnlocked = useAppStore((s) => s.audioUnlocked)
   const toggleMute = useAppStore((s) => s.toggleMute)
   const setVolume = useAppStore((s) => s.setVolume)
+  const setQuality = useAppStore((s) => s.setQuality)
   const unlockAudio = useAppStore((s) => s.unlockAudio)
 
   const handleMuteClick = () => {
@@ -71,6 +73,14 @@ export function AudioControls() {
         onChange={(e) => handleVolumeChange(Number(e.target.value))}
         aria-label="Master volume"
       />
+      <button
+        type="button"
+        className="hud-icon-btn"
+        onClick={() => setQuality(quality === 'high' ? 'low' : 'high')}
+        aria-label={`Render quality ${quality}, click to toggle`}
+      >
+        {quality === 'high' ? 'HQ' : 'LQ'}
+      </button>
     </aside>
   )
 }
