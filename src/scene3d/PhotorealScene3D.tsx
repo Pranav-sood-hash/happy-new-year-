@@ -131,6 +131,8 @@ function CameraController({
   const posTarget = useRef(new THREE.Vector3(0, 6.2, 22))
   const lookTarget = useRef(new THREE.Vector3(0, 2.2, -14))
   const currentLook = useRef(new THREE.Vector3(0, 2.2, -14))
+  const initialized = useRef(false)
+  const prevModeRef = useRef<Active3DMode | null>(null)
 
   useFrame((_, delta) => {
     const step = Math.min(delta, 0.05)
@@ -156,21 +158,21 @@ function CameraController({
         THREE.MathUtils.lerp(-14, 1.6, zoomP)
       )
     } else if (mode === 'envelope') {
-      posTarget.current.set(0, 1.62, 9.6)
-      lookTarget.current.set(0, 1.5, 5.2)
+      posTarget.current.set(0, 1.48, 9.6)
+      lookTarget.current.set(0, 1.48, 5.2)
     } else if (mode === 'lantern') {
       const dip = motionState.lanternDip
-      const rise = motionState.lanternRise
+      const lift = motionState.lanternLift
       const midnight = motionState.lanternMidnight
       const camY = reducedMotion
-        ? 1.8 + rise * 8
-        : 1.75 - dip * 1.15 + rise * 13.8 + midnight * 9.5
-      const camZ = 6.9 - rise * 2.5
+        ? 1.5 + lift * 8
+        : 1.55 - dip * 1.45 + lift * 14.5 + midnight * 9.5
+      const camZ = 9.0 - dip * 1.4 - lift * 3.8
       posTarget.current.set(0, camY, camZ)
       lookTarget.current.set(
         0,
-        1.6 + dip * 1.1 + rise * 14.5 + midnight * 14,
-        2.2 - rise * 4.5
+        1.5 + dip * 0.9 + lift * 15.0 + midnight * 14,
+        4.6 - lift * 3.8
       )
     } else if (mode === 'countdown') {
       posTarget.current.set(0, 23.9, 4.4)
@@ -180,9 +182,16 @@ function CameraController({
       lookTarget.current.set(0, 3.1, -14)
     }
 
-    if (reducedMotion) {
+    const snapNeeded =
+      !initialized.current ||
+      reducedMotion ||
+      (prevModeRef.current === 'idle' && (mode === 'lantern' || mode === 'envelope')) ||
+      prevModeRef.current === null
+
+    if (snapNeeded) {
       camera.position.copy(posTarget.current)
       currentLook.current.copy(lookTarget.current)
+      initialized.current = true
     } else {
       camera.position.x = THREE.MathUtils.damp(camera.position.x, posTarget.current.x, 4.8, step)
       camera.position.y = THREE.MathUtils.damp(camera.position.y, posTarget.current.y, 4.8, step)
@@ -191,6 +200,7 @@ function CameraController({
       currentLook.current.y = THREE.MathUtils.damp(currentLook.current.y, lookTarget.current.y, 4.8, step)
       currentLook.current.z = THREE.MathUtils.damp(currentLook.current.z, lookTarget.current.z, 4.8, step)
     }
+    prevModeRef.current = mode
     camera.lookAt(currentLook.current)
   })
 
@@ -220,8 +230,10 @@ function SceneContents({
       landscapeGroupRef.current.visible = !hideLandscape
     }
     if (lanternsGroupRef.current) {
-      lanternsGroupRef.current.visible =
-        mode === 'lantern' && motionState.lanternSwell > 0.25
+      const reveal = THREE.MathUtils.smoothstep(motionState.lanternLift, 0.01, 0.34)
+      lanternsGroupRef.current.visible = mode === 'lantern' && reveal > 0.005
+      lanternsGroupRef.current.position.y = THREE.MathUtils.lerp(-4.2, 0, reveal)
+      lanternsGroupRef.current.scale.setScalar(THREE.MathUtils.lerp(0.84, 1, reveal))
     }
   })
 
@@ -313,11 +325,11 @@ function SceneContents({
         quality={quality}
         reducedMotion={reducedMotion}
         timeOfDayRef={timeOfDayRef}
-        bloomIntensity={mode === 'finale' ? 0.5 : 0.36}
+        bloomIntensity={mode === 'finale' ? 0.5 : mode === 'envelope' ? 0.18 : 0.36}
         enableDof={mode === 'envelope'}
-        focusDistance={0.018}
-        focalLength={0.028}
-        bokehScale={1.25}
+        focusDistance={0.0162}
+        focalLength={0.022}
+        bokehScale={3.4}
       />
     </>
   )

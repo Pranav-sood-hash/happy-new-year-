@@ -15,6 +15,14 @@ export function Envelope() {
 
   useEffect(() => {
     resetEnvelopeMotion()
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Enter' && motionState.envelopeOpeningStep === 0) {
+        e.preventDefault()
+        void handleOpen()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
   }, [])
 
   const handlePointerMove = (e: PointerEvent<HTMLDivElement>) => {
@@ -70,6 +78,18 @@ export function Envelope() {
         backgroundColor: 'transparent',
       }}
     >
+      <div
+        aria-hidden="true"
+        style={{
+          position: 'fixed',
+          inset: 0,
+          zIndex: 4,
+          pointerEvents: 'none',
+          background:
+            'radial-gradient(circle at 50% 50%, rgba(5, 6, 10, 0) 24%, rgba(5, 6, 10, 0.68) 76%)',
+        }}
+      />
+
       <section
         style={{
           position: 'relative',
@@ -79,9 +99,9 @@ export function Envelope() {
           alignItems: 'center',
           justifyContent: 'space-between',
           height: '100vh',
-          padding: '64px 16px 46px',
+          padding: '54px 16px 42px',
           width: '100%',
-          maxWidth: 560,
+          maxWidth: 640,
           textAlign: 'center',
           pointerEvents: 'none',
         }}
@@ -121,8 +141,8 @@ export function Envelope() {
           onClick={() => void handleOpen()}
           style={{
             pointerEvents: 'auto',
-            width: 'min(78vw, 420px)',
-            height: 280,
+            width: 'min(86vw, 520px)',
+            height: 310,
             background: 'transparent',
             border: '1px solid transparent',
             borderRadius: 8,

@@ -9,10 +9,11 @@ export interface MotionClockState {
   envelopeTiltX: number
   envelopeTiltY: number
   envelopeOpeningStep: 0 | 1 | 2 | 3
-  lanternFold: number
+  lanternCardClose: number
   lanternDip: number
-  lanternSwell: number
-  lanternRise: number
+  lanternMorph: number
+  lanternFlame: number
+  lanternLift: number
   lanternMidnight: number
   fireworksMode: ActiveFireworksMode
 }
@@ -25,10 +26,11 @@ export const motionState: MotionClockState = {
   envelopeTiltX: 0,
   envelopeTiltY: 0,
   envelopeOpeningStep: 0,
-  lanternFold: 0,
+  lanternCardClose: 0,
   lanternDip: 0,
-  lanternSwell: 0,
-  lanternRise: 0,
+  lanternMorph: 0,
+  lanternFlame: 0,
+  lanternLift: 0,
   lanternMidnight: 0,
   fireworksMode: 'none',
 }
@@ -47,10 +49,11 @@ export const resetEnvelopeMotion = (): void => {
 }
 
 export const resetLanternMotion = (): void => {
-  motionState.lanternFold = 0
+  motionState.lanternCardClose = 0
   motionState.lanternDip = 0
-  motionState.lanternSwell = 0
-  motionState.lanternRise = 0
+  motionState.lanternMorph = 0
+  motionState.lanternFlame = 0
+  motionState.lanternLift = 0
   motionState.lanternMidnight = 0
   motionState.fireworksMode = 'none'
 }
